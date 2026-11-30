@@ -39,6 +39,7 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
       </button>
       <div id="modes">
+        <button id="btn-recipe" class="chip" aria-label="Shot recipes">Recipes</button>
         <button id="btn-style" class="chip mode" aria-label="Photo style"></button>
         <button id="btn-goal" class="chip mode" aria-label="Photo goal"></button>
       </div>
@@ -115,6 +116,14 @@
       <p class="hint">Zoom: tap a zoom button, drag along the buttons for in-between values such as 1.3x, or pinch the picture with two fingers.</p>
       <p class="hint" id="install-hint"></p>
       <p class="hint">Photos are saved to your phone's Download folder. Nothing is uploaded: all coaching runs on this phone.</p>
+    </div>
+  </section>
+
+  <section id="recipes" hidden>
+    <div class="sheet-body">
+      <header><h2>Shot recipes</h2><button id="btn-recipes-close" class="icon-btn" aria-label="Close">✕</button></header>
+      <p class="hint">Pick a look. A dashed outline shows where she should be. Follow the banner until the frame turns green.</p>
+      <div id="recipe-list"></div>
     </div>
   </section>
 

@@ -321,25 +321,10 @@ export function evaluate(m, s, ctx) {
   }
 
   // 9. Light.
-  const L = ctx.light;
-  if (L && typeof L.mean === 'number') {
-    if (L.mean < T.darkScene) {
-      fixes.push(fix('dark', 'Very dark here. Move her next to a light and hold still.', 'light'));
-    } else if (typeof L.face === 'number') {
-      if (L.face < T.backlitFaceMax && L.face < L.background * T.backlitRatio) {
-        fixes.push(fix('backlit', 'Her face is in shadow. Raise the brightness, or turn her toward the light.', 'light', 'Her face is dark. Turn her toward the light.'));
-      } else if (L.face > T.faceTooBright) {
-        fixes.push(fix('face-bright', 'Her face is too bright. Lower the brightness.', 'light'));
-      } else if (typeof L.faceLeft === 'number' && Math.min(L.faceLeft, L.faceRight) < 0.5 * Math.max(L.faceLeft, L.faceRight) && Math.max(L.faceLeft, L.faceRight) > 60) {
-        tips.push(tip('side-light', 'One side of her face is dark. Ask her to turn her face toward the light.', 'light'));
-      }
-    }
-    if (typeof L.skyClip === 'number' && L.skyClip > 0.35 && !fixes.some((f) => f.id === 'backlit')) {
-      tips.push(tip('sky', 'The sky is washed out. Lower the brightness a little if you want its colour.', 'light'));
-    }
-  }
+  addLight(ctx.light, fixes, tips);
 
   // 10. Softer suggestions: lens choice and things to say to her.
+  if (ctx.others > 0) tips.push(tip('people', 'Other people are in the frame. Wait a moment, or try the "Hide the crowd" recipe.', 'search'));
   if (full && !longLegs && !place && canZoom && zoom < 1.5) {
     tips.push(tip('natural-2x', 'For natural proportions: step back to about 3 m and tap 2x.', 'back'));
   }
@@ -353,4 +338,164 @@ export function evaluate(m, s, ctx) {
   return { state: fixes.length ? 'fix' : 'ready', fixes, tips };
 }
 
+function addLight(L, fixes, tips) {
+  if (!L || typeof L.mean !== 'number') return;
+  if (L.mean < T.darkScene) {
+    fixes.push(fix('dark', 'Very dark here. Move her next to a light and hold still.', 'light'));
+  } else if (typeof L.face === 'number') {
+    if (L.face < T.backlitFaceMax && L.face < L.background * T.backlitRatio) {
+      fixes.push(fix('backlit', 'Her face is in shadow. Raise the brightness, or turn her toward the light.', 'light', 'Her face is dark. Turn her toward the light.'));
+    } else if (L.face > T.faceTooBright) {
+      fixes.push(fix('face-bright', 'Her face is too bright. Lower the brightness.', 'light'));
+    } else if (typeof L.faceLeft === 'number' && Math.min(L.faceLeft, L.faceRight) < 0.5 * Math.max(L.faceLeft, L.faceRight) && Math.max(L.faceLeft, L.faceRight) > 60) {
+      tips.push(tip('side-light', 'One side of her face is dark. Ask her to turn her face toward the light.', 'light'));
+    }
+  }
+  if (typeof L.skyClip === 'number' && L.skyClip > 0.35 && !fixes.some((f) => f.id === 'backlit')) {
+    tips.push(tip('sky', 'The sky is washed out. Lower the brightness a little if you want its colour.', 'light'));
+  }
+}
+
 export const SHOT_NAMES = { full: 'Full body', threeq: 'Three-quarter', half: 'Half body', close: 'Close-up' };
+
+// ---------------------------------------------------------------------------------------
+// Shot recipes: fixed compositions the user picks, each with a target position for her.
+// These four come from a popular travel-photo tutorial; the numbers are read off its
+// example frames, so treat them as starting values.
+// ---------------------------------------------------------------------------------------
+export const RECIPES = [
+  { id: 'feet', name: 'Feet at the bottom', lens: '1x',
+    when: 'Tall scenery above her: trees, mountains, sky.',
+    how: 'Step back, use 1x and put her feet on the bottom line.' },
+  { id: 'far', name: 'Step back and zoom', lens: '3x',
+    when: 'Sea, lake or far hills behind her.',
+    how: 'Stand further away, zoom to 3x and frame her from the thigh up.' },
+  { id: 'clean', name: 'Hide the crowd', lens: '3x',
+    when: 'A busy place with people around.',
+    how: 'Zoom to 3x, hold the phone higher and point it down, so only ground or water is behind her.' },
+  { id: 'diagonal', name: 'Diagonal', lens: '3x',
+    when: 'A line in the scene: shore, railing, hills.',
+    how: 'Zoom to 3x and put her in a lower corner, looking toward the open side.' },
+];
+
+/** Zoom a recipe wants, limited to what this camera can reach. */
+export const recipeZoom = (id, zoomMax) => (id === 'feet' ? 1 : Math.min(3, zoomMax || 3));
+
+/** Where to draw the target outline: centre x, head top, body bottom, body width (frame fractions). */
+export function recipeGhost(id, m) {
+  if (id === 'feet') return { x: 0.5, top: 0.45, bottom: 0.965, wide: 0.24, line: 0.965 };
+  if (id === 'far') return { x: 0.5, top: 0.3, bottom: 1.35, wide: 0.24 };
+  if (id === 'clean') return { x: 0.5, top: 0.2, bottom: 0.98, wide: 0.42 };
+  // Diagonal: she goes on the side opposite to where she looks, so the open space is in front of her.
+  const left = m && m.person ? (m.facing > 0 || (m.facing === 0 && m.bodyCx < 0.5)) : false;
+  return { x: left ? 0.3 : 0.7, top: 0.3, bottom: 1.5, wide: 0.24 };
+}
+
+/** Same result shape as evaluate(), but checks the chosen recipe instead of the general rules. */
+export function evaluateRecipe(m, id, ctx) {
+  if (!m.person) return { state: 'search', fixes: [], tips: [] };
+  const fixes = [], tips = [];
+  const F = (...a) => fixes.push(fix(...a));
+  const zoom = ctx.zoom || 1, canZoom = !!ctx.canZoom;
+  const pitch = typeof ctx.pitch === 'number' ? ctx.pitch : null;
+  const roll = typeof ctx.roll === 'number' ? ctx.roll : null;
+  const want = recipeZoom(id, ctx.zoomMax);
+  const full = m.shot === 'full';
+  const nearlyFull = full || (m.cut && m.cut.part === 'shin');
+  // Turning the phone left slides her to the right in the picture, and the other way round.
+  const centre = (x, limit) => {
+    if (Math.abs(x - 0.5) > limit) F('r-centre', `Turn the phone a little to the ${x < 0.5 ? 'left' : 'right'} to bring her to the middle.`, x < 0.5 ? 'left' : 'right');
+  };
+  const needTele = () => {
+    if (canZoom && zoom < want - 0.3) F('r-zoom', want >= 2.5 ? 'This recipe needs zoom. Tap 3x.' : 'This recipe needs zoom. Zoom in as far as it goes.', 'zoom');
+  };
+
+  if (id === 'feet') {
+    if (canZoom && (zoom < 0.9 || zoom > 1.4)) F('r-zoom', 'This recipe uses the wide lens. Tap 1x.', 'zoom');
+    if (m.cut && m.cut.part === 'feet') {
+      F('r-feet-in', 'Tilt down slightly so her whole feet are in.', 'down');
+    } else if (m.feetHidden) {
+      tips.push(tip('feet-hidden', 'I cannot see her feet. Put the bottom of her dress or shoes on the bottom line.', 'down'));
+    } else if (!full) {
+      F('r-step-back', 'Step back until her feet are in the picture.', 'back');
+    } else if (m.heightFrac !== null) {
+      if (m.heightFrac > 0.66) F('r-too-big', 'Step back: leave the top of the frame for the scenery.', 'back');
+      else if (m.heightFrac < 0.3) F('r-too-small', 'Step closer: she is too small.', 'forward');
+      if (m.footroom > 0.07) F('r-feet-line', 'Tilt up slightly until her feet reach the bottom line.', 'up');
+      else if (m.footroom < 0.006) F('r-feet-edge', 'Tilt down a touch: keep her whole foot in.', 'down');
+      centre(m.faceCx, 0.14);
+    }
+    if (pitch !== null && pitch < -16) F('r-upright', 'Lower the phone and hold it more upright.', 'lower');
+  } else if (id === 'far') {
+    needTele();
+    if (nearlyFull) F('r-closer', 'Move closer: frame her from the thigh up.', 'forward');
+    else if (m.shot === 'close') F('r-further', 'Step back: show her down to the waist.', 'back');
+    else if (m.cut && m.cut.part === 'thigh' && m.cut.frac > 0.8) F('cut-knees', 'Frame ends at her knees. Move in a little.', 'forward');
+    if (m.eyeY !== null) {
+      if (m.eyeY < 0.24) F('r-more-scene', 'Tilt up slightly: leave more scenery above her head.', 'up');
+      else if (m.eyeY > 0.52) F('r-less-scene', 'Tilt down slightly: she is too low in the frame.', 'down');
+    }
+    centre(m.bodyCx, 0.27);
+  } else if (id === 'clean') {
+    needTele();
+    if (pitch !== null) {
+      if (pitch > -5) F('r-angle', 'Hold the phone higher and point it down a little, so ground or water fills the background.', 'raise');
+      else if (pitch < -45) F('r-steep', 'Too steep. Lower the phone a little.', 'lower');
+    }
+    if (ctx.others > 0) F('r-people', 'Someone is still behind her. Point down more, zoom in, or step sideways.', 'search');
+    if (m.headTopY !== null) {
+      if (m.headTopY < 0.05) F('r-head-space', 'Tilt up slightly: leave a little space above her head.', 'up');
+      else if (m.headTopY > 0.42) F('r-fill', 'Step closer or zoom in: she should fill most of the frame.', 'forward');
+    }
+    centre(m.bodyCx, 0.2);
+  } else if (id === 'diagonal') {
+    needTele();
+    if (nearlyFull) F('r-closer', 'Move closer: frame her from the waist up.', 'forward');
+    const side = m.bodyCx < 0.5 ? 'left' : 'right';
+    const wantSide = m.facing < 0 ? 'right' : m.facing > 0 ? 'left' : null;
+    if ((wantSide && side !== wantSide) || Math.abs(m.bodyCx - 0.5) < 0.1) {
+      const target = wantSide || side;
+      const turn = target === 'right' ? 'left' : 'right';
+      F('r-corner', `Put her in the lower ${target} corner: turn the phone a little to the ${turn}.`, turn);
+    } else if (Math.abs(m.bodyCx - 0.5) > 0.36) {
+      F('r-corner-far', 'She is too close to the edge. Turn the phone back toward her a little.', side);
+    }
+    if (m.eyeY !== null) {
+      if (m.eyeY < 0.3) F('r-lower', 'Tilt up slightly: her head should sit near the middle, with scenery above.', 'up');
+      else if (m.eyeY > 0.62) F('r-higher', 'Tilt down slightly: she is too low.', 'down');
+    }
+    if (m.facing === 0) tips.push(tip('look-open', 'Say: "Turn your face toward the open side."'));
+  }
+
+  if (roll !== null && Math.abs(roll) > T.rollMax) F('level', 'Straighten the phone: match the level line.', 'level', 'Straighten the phone.');
+  addLight(ctx.light, fixes, tips);
+  if (id !== 'clean' && ctx.others > 0) tips.push(tip('people', 'Other people are in the frame. Wait a moment, or try the "Hide the crowd" recipe.', 'search'));
+  return { state: fixes.length ? 'fix' : 'ready', fixes, tips };
+}
+
+/**
+ * With several people detected, choose who the photo is of: the largest figure,
+ * staying with the previous choice when it is still nearly as large.
+ * Returns the chosen landmarks, how many other people are visible, and her centre.
+ */
+export function pickSubject(poses, prevCentre = null) {
+  if (!poses || !poses.length) return { landmarks: null, others: 0, centre: null };
+  const seen = [];
+  for (const lm of poses) {
+    let top = 1, bottom = 0, left = 1, right = 0, n = 0;
+    for (const p of lm) {
+      if ((p.visibility ?? 0) >= T.vis && inFrame(p)) {
+        n++; top = Math.min(top, p.y); bottom = Math.max(bottom, p.y); left = Math.min(left, p.x); right = Math.max(right, p.x);
+      }
+    }
+    if (n >= 4 && bottom - top > 0.03) seen.push({ lm, size: bottom - top, x: (left + right) / 2, y: (top + bottom) / 2 });
+  }
+  if (!seen.length) return { landmarks: poses[0], others: 0, centre: null };
+  let main = seen.reduce((a, b) => (b.size > a.size ? b : a));
+  if (prevCentre) {
+    const near = (s) => Math.hypot(s.x - prevCentre.x, s.y - prevCentre.y);
+    const keep = seen.filter((s) => s.size >= 0.7 * main.size).reduce((a, b) => (near(b) < near(a) ? b : a));
+    if (near(keep) < 0.25) main = keep;
+  }
+  return { landmarks: main.lm, others: seen.length - 1, centre: { x: main.x, y: main.y } };
+}

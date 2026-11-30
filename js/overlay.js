@@ -7,9 +7,10 @@ const FIX = '#ffb53e', READY = '#37d67a';
 const BONES = [[11, 12], [11, 23], [12, 24], [23, 24], [23, 25], [24, 26], [25, 27], [26, 28], [11, 13], [12, 14], [13, 15], [14, 16]];
 const JOINTS = [11, 12, 23, 24, 25, 26, 27, 28];
 
-export function drawOverlay(ctx, w, h, { landmarks, metrics, state, fixId, settings, roll }) {
+export function drawOverlay(ctx, w, h, { landmarks, metrics, state, fixId, settings, roll, ghost }) {
   ctx.clearRect(0, 0, w, h);
   const u = Math.max(1, Math.round(w / 360)); // line-width unit that scales with the preview
+  if (ghost) drawGhost(ctx, w, h, ghost, state === 'ready', u);
 
   if (settings.grid) {
     ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = u;
@@ -77,6 +78,27 @@ export function drawOverlay(ctx, w, h, { landmarks, metrics, state, fixId, setti
       ctx.beginPath(); ctx.moveTo(-len, 0); ctx.lineTo(len, 0); ctx.stroke();
       ctx.restore();
     }
+  }
+}
+
+// Recipe target: a simple head-and-body outline showing where she should be in the frame.
+function drawGhost(ctx, w, h, g, matched, u) {
+  const H = (g.bottom - g.top) * h, top = g.top * h, cx = g.x * w;
+  const r = Math.min(0.075 * H, 0.085 * h), bw = g.wide * H, bodyTop = top + 2.4 * r;
+  ctx.save();
+  ctx.setLineDash([7 * u, 6 * u]); ctx.lineWidth = 2.5 * u;
+  ctx.strokeStyle = matched ? READY : 'rgba(255,255,255,.85)';
+  ctx.fillStyle = matched ? 'rgba(55,214,122,.10)' : 'rgba(255,255,255,.08)';
+  ctx.beginPath(); ctx.arc(cx, top + r, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  const rad = bw * 0.35, x0 = cx - bw / 2, y1 = g.bottom * h;
+  if (ctx.roundRect) ctx.roundRect(x0, bodyTop, bw, y1 - bodyTop, rad); else ctx.rect(x0, bodyTop, bw, y1 - bodyTop);
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+  if (g.line) {
+    ctx.strokeStyle = matched ? READY : FIX; ctx.lineWidth = 2 * u;
+    ctx.beginPath(); ctx.moveTo(w * 0.12, g.line * h); ctx.lineTo(w * 0.88, g.line * h); ctx.stroke();
+    label(ctx, 'feet here', w * 0.84, g.line * h - 6 * u, u);
   }
 }
 

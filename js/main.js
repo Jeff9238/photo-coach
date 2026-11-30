@@ -1,5 +1,5 @@
 import { FilesetResolver, PoseLandmarker } from '../vendor/mediapipe/vision_bundle.mjs';
-import { computeMetrics, evaluate, SHOT_NAMES } from './coach.js';
+import { computeMetrics, evaluate, evaluateRecipe, pickSubject, recipeGhost, recipeZoom, RECIPES, SHOT_NAMES } from './coach.js';
 import { Camera, LightMeter } from './camera.js';
 import { Tilt } from './sensors.js';
 import { drawOverlay } from './overlay.js';
@@ -51,7 +51,7 @@ async function loadModel() {
   const make = (delegate) =>
     PoseLandmarker.createFromOptions(fileset, {
       baseOptions: { modelAssetPath: base + 'pose_landmarker_full.task', delegate },
-      runningMode: 'VIDEO', numPoses: 1,
+      runningMode: 'VIDEO', numPoses: 3, // her, plus up to two people behind her
       minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
     });
   try { return await make('GPU'); } catch { return make('CPU'); }
@@ -109,6 +109,45 @@ $('set-height').addEventListener('change', (e) => {
 $('btn-settings').addEventListener('click', () => { $('sheet').hidden = false; });
 $('btn-sheet-close').addEventListener('click', () => { $('sheet').hidden = true; });
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').hidden = true; });
+
+// ---------- Shot recipes ----------
+let recipe = null; // id of the active recipe, or null for free coaching
+const RECIPE_SHORT = { feet: 'Feet low', far: 'Far + zoom', clean: 'No crowd', diagonal: 'Diagonal' };
+
+// Small picture of the target position, drawn from the same numbers as the live outline.
+function recipeThumb(id) {
+  const box = '<rect x="1" y="1" width="28" height="38" rx="3" fill="#1d242c" stroke="#3a4450"/>';
+  if (!id) return `<svg viewBox="0 0 30 40" aria-hidden="true">${box}<path d="M10.5 1v38M19.5 1v38M1 13.5h28M1 26.5h28" stroke="#55616e" stroke-width=".7"/></svg>`;
+  const g = recipeGhost(id, null);
+  const H = (g.bottom - g.top) * 40, r = Math.min(0.075 * H, 3.4), bw = g.wide * H, cx = g.x * 30, top = g.top * 40;
+  const line = g.line ? `<path d="M3 ${g.line * 40}h24" stroke="#ff7a59" stroke-width="1"/>` : '';
+  return `<svg viewBox="0 0 30 40" aria-hidden="true">${box}<g fill="#f2f4f6"><circle cx="${cx}" cy="${top + r}" r="${r}"/><rect x="${cx - bw / 2}" y="${top + 2.4 * r}" width="${bw}" height="${Math.min(g.bottom * 40, 38.5) - top - 2.4 * r}" rx="${Math.min(bw * 0.35, 3)}"/></g>${line}</svg>`;
+}
+function buildRecipes() {
+  const card = (id, name, lens, when, how) =>
+    `<button class="recipe" data-recipe="${id}">${recipeThumb(id)}<span><b>${name}</b>${lens ? `<i>${lens}</i>` : ''}<small>${when}</small>${how ? `<small>${how}</small>` : ''}</span></button>`;
+  $('recipe-list').innerHTML =
+    card('', 'Free coaching', '', 'No recipe. The coach checks distance, phone height, framing and light.', '') +
+    RECIPES.map((r) => card(r.id, r.name, r.lens, r.when, r.how)).join('');
+  setRecipe(null);
+}
+function setRecipe(id) {
+  recipe = id || null;
+  $('btn-recipe').textContent = recipe ? RECIPE_SHORT[recipe] : 'Recipes';
+  $('btn-recipe').classList.toggle('active', !!recipe);
+  $('btn-style').hidden = !!recipe; $('btn-goal').hidden = !!recipe; // the look and goal belong to free coaching
+  document.querySelectorAll('#recipe-list .recipe').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.recipe || null) === recipe)));
+  shown.key = null; tipState.id = null;
+  const lim = zoomLimits();
+  if (recipe && lim) setEffectiveZoom(recipeZoom(recipe, lim.max)); // start on the lens the recipe uses
+}
+$('btn-recipe').addEventListener('click', () => { $('recipes').hidden = false; });
+$('btn-recipes-close').addEventListener('click', () => { $('recipes').hidden = true; });
+$('recipes').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-recipe]');
+  if (b) setRecipe(b.dataset.recipe);
+  if (b || e.target === $('recipes')) $('recipes').hidden = true;
+});
 
 // ---------- Zoom, brightness, camera choice ----------
 // Zoom is tracked as "effective" zoom relative to the main lens (1x), whatever lens is in use.
@@ -374,6 +413,8 @@ function updateHud(m, ctx) {
 let lastDetect = 0, lastLight = 0, light = null;
 let smooth = null;      // landmarks smoothed over time to steady the markers
 let lastMetrics = { person: false };
+let subjectCentre = null; // where she was last frame, to stay on her when others walk in
+let crowd = 0;             // 0..1, how steadily other people are being seen
 
 function smoothLandmarks(lm) {
   if (!lm) { smooth = null; return null; }
@@ -399,19 +440,25 @@ function tick() {
 
   let landmarks = null, pitch = null, roll = null, zoom = 1;
   if (DEMO) {
-    const s = demoScene(now);
+    const s = demoScene(now, recipe);
     landmarks = s.landmarks; pitch = s.pitch; roll = s.roll; light = s.light; zoom = effectiveZoom();
   } else {
     if (video.readyState < 2 || !video.videoWidth) return;
     const res = landmarker.detectForVideo(video, now);
-    landmarks = res.landmarks && res.landmarks[0] ? res.landmarks[0] : null;
+    const pick = pickSubject(res.landmarks, subjectCentre);
+    landmarks = pick.landmarks; subjectCentre = pick.centre;
+    crowd += 0.3 * ((pick.others > 0 ? 1 : 0) - crowd); // strangers flicker in and out: react to steady sightings only
     if (tilt.available && !folded()) { pitch = tilt.pitch; roll = tilt.roll; }
     zoom = effectiveZoom();
   }
   landmarks = smoothLandmarks(landmarks);
 
   const aspect = DEMO ? 0.75 : video.videoWidth / video.videoHeight;
-  const ctx = { aspect, zoom, canZoom: $('zooms').childElementCount > 1, pitch, roll, subjectHeightM: settings.heightCm / 100, light };
+  const lim = zoomLimits();
+  const ctx = {
+    aspect, zoom, canZoom: $('zooms').childElementCount > 1, zoomMax: lim ? lim.max : zoom, pitch, roll,
+    subjectHeightM: settings.heightCm / 100, light, others: crowd > 0.5 ? 1 : 0,
+  };
   const m = computeMetrics(landmarks, ctx);
   lastMetrics = m;
 
@@ -421,13 +468,15 @@ function tick() {
     ctx.light = light;
   }
 
-  const result = evaluate(m, settings, ctx);
+  const result = recipe ? evaluateRecipe(m, recipe, ctx) : evaluate(m, settings, ctx);
   present(result, now);
   presentTip(result, now);
   updateHud(m, ctx);
   const top = result.state === 'fix' ? result.fixes[0] : null;
   drawOverlay(octx, overlay.width, overlay.height, {
-    landmarks, metrics: m, state: app.dataset.state, fixId: top && top.id === shown.key ? top.id : null, settings, roll,
+    landmarks, metrics: m, state: app.dataset.state, fixId: top && top.id === shown.key ? top.id : null, roll,
+    settings: recipe ? { ...settings, style: 'natural' } : settings,
+    ghost: recipe ? recipeGhost(recipe, m) : null,
   });
 }
 
@@ -563,6 +612,7 @@ $('btn-install-start').addEventListener('click', install);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 refreshSettingsUI();
+buildRecipes();
 refreshInstall();
 layout();
 coachIcon.innerHTML = cueSvg('search');
