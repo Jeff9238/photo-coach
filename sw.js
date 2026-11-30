@@ -1,9 +1,9 @@
 // Offline support. The app shell is refreshed from the network when there is one;
 // the large pose-model files never change, so they are served straight from the cache.
-const VERSION = 'photo-coach-v4';
+const VERSION = 'photo-coach-v5';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/main.js', 'js/coach.js', 'js/camera.js', 'js/sensors.js', 'js/overlay.js', 'js/icons.js', 'js/demo.js', 'js/ai.js',
+  'js/main.js', 'js/coach.js', 'js/camera.js', 'js/sensors.js', 'js/overlay.js', 'js/icons.js', 'js/demo.js', 'js/ai.js', 'js/i18n.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 const VENDOR = [

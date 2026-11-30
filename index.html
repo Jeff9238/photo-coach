@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <!-- Text marked data-i18n is replaced from js/i18n.js (English or Chinese). -->
   <div id="app" data-state="search">
     <main id="stage">
       <div id="frame">
@@ -28,134 +29,167 @@
       <div id="zoom-readout" aria-hidden="true"></div>
       <div id="coach" role="status" aria-live="polite">
         <span id="coach-icon" aria-hidden="true"></span>
-        <span id="coach-text">Starting…</span>
+        <span id="coach-text" data-i18n="starting">Starting…</span>
       </div>
       <div id="tip" hidden></div>
-      <button id="btn-ai" aria-label="Ask the AI coach about this view"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg><span>AI</span></button>
+      <button id="btn-ai" data-i18n-aria="aiAria" aria-label="Ask the AI coach about this view"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 2l1.9 5.6L19.5 9.5l-5.6 1.9L12 17l-1.9-5.6L4.5 9.5l5.6-1.9zM19 15l.9 2.6 2.6.9-2.6.9L19 22l-.9-2.6-2.6-.9 2.6-.9z"/></svg><span data-i18n="askAi">Ask AI</span></button>
       <div id="ai-card" hidden>
         <p id="ai-status"></p>
         <div id="ai-body" hidden>
           <p id="ai-scene"></p>
-          <p id="ai-suggest"></p>
+          <p id="ai-verdict"></p>
+          <div id="ai-set"></div>
           <p id="ai-reason"></p>
-          <ul id="ai-fixes"></ul>
+          <p id="ai-steps-label" class="ai-label" data-i18n="aiDoNow">Now do this:</p>
+          <ol id="ai-steps"></ol>
           <p id="ai-pose"></p>
         </div>
-        <div class="ai-actions"><button id="btn-ai-use" class="primary" hidden>Use this recipe</button><button id="btn-ai-close" class="ghost">Close</button></div>
+        <div class="ai-actions">
+          <button id="btn-ai-setup" class="ghost" data-i18n="openSettings" hidden>Open Settings</button>
+          <button id="btn-ai-undo" class="ghost" data-i18n="undo" hidden>Undo</button>
+          <button id="btn-ai-again" class="ghost" data-i18n="checkAgain" hidden>Check again</button>
+          <button id="btn-ai-ok" class="primary" data-i18n="ok">OK</button>
+          <button id="btn-ai-close" class="ghost" data-i18n-aria="close" aria-label="Close" hidden>✕</button>
+        </div>
       </div>
       <div id="hud" aria-hidden="true"></div>
     </main>
 
     <aside id="controls">
-      <button id="btn-settings" class="icon-btn" aria-label="Settings">
+      <button id="btn-settings" class="icon-btn" data-i18n-aria="settings" aria-label="Settings">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
       </button>
       <div id="modes">
-        <button id="btn-recipe" class="chip" aria-label="Shot recipes">Recipes</button>
-        <div id="pos" class="seg mini" role="group" aria-label="Where she stands" hidden><button data-pos="left">Left</button><button data-pos="middle">Middle</button><button data-pos="right">Right</button></div>
-        <button id="btn-style" class="chip mode" aria-label="Photo style"></button>
-        <button id="btn-goal" class="chip mode" aria-label="Photo goal"></button>
+        <button id="btn-recipe" class="chip" data-i18n-aria="recipesAria" aria-label="Shot recipes">Recipes</button>
+        <div id="pos" class="seg mini" role="group" data-i18n-aria="posAria" aria-label="Where she stands" hidden><button data-pos="left" data-i18n="left">Left</button><button data-pos="middle">Middle</button><button data-pos="right" data-i18n="right">Right</button></div>
+        <button id="btn-style" class="chip mode" data-i18n-aria="styleAria" aria-label="Photo style"></button>
+        <button id="btn-goal" class="chip mode" data-i18n-aria="goalAria" aria-label="Photo goal"></button>
       </div>
-      <div id="zooms" role="group" aria-label="Zoom"></div>
+      <div id="zooms" role="group" data-i18n-aria="zoomAria" aria-label="Zoom"></div>
       <label id="brightness-row" hidden>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg>
-        <input id="brightness" type="range" aria-label="Brightness">
+        <input id="brightness" type="range" data-i18n-aria="brightness" aria-label="Brightness">
       </label>
       <div id="shutter-row">
-        <button id="btn-thumb" aria-label="Last photo" disabled></button>
-        <button id="btn-shutter" aria-label="Take photo"><span></span></button>
-        <button id="btn-flip" class="icon-btn" aria-label="Switch camera">
+        <button id="btn-thumb" data-i18n-aria="lastPhoto" aria-label="Last photo" disabled></button>
+        <button id="btn-shutter" data-i18n-aria="takePhoto" aria-label="Take photo"><span></span></button>
+        <button id="btn-flip" class="icon-btn" data-i18n-aria="switchCamera" aria-label="Switch camera">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2"/><path d="M20 4v4h-4M4 20v-4h4"/></svg>
         </button>
       </div>
-      <div id="shotlist" aria-label="Shot list">
-        <span data-shot="full">Full</span>
-        <span data-shot="half">Half</span>
-        <span data-shot="close">Close</span>
-        <span data-shot="detail">Detail</span>
+      <div id="shotlist" data-i18n-aria="shotList" aria-label="Shot list">
+        <span data-shot="full" data-i18n="full">Full</span>
+        <span data-shot="half" data-i18n="half">Half</span>
+        <span data-shot="close" data-i18n="closeShot">Close</span>
+        <span data-shot="detail" data-i18n="detail">Detail</span>
       </div>
     </aside>
   </div>
 
   <!-- Start screen: a tap is needed before the camera and tilt sensors may be used -->
   <section id="start">
+    <div class="seg lang" data-setting="lang" role="group" aria-label="Language / 语言">
+      <button data-value="en">English</button>
+      <button data-value="zh">中文</button>
+    </div>
     <img src="icons/icon.svg" alt="" width="96" height="96">
     <h1>Photo Coach</h1>
-    <p>Point the camera at her. Follow one instruction at a time. Shoot when the frame turns green.</p>
+    <p data-i18n="startTagline">Point the camera at her. Follow one instruction at a time. Shoot when the frame turns green.</p>
     <fieldset>
-      <legend>What look do you want?</legend>
+      <legend data-i18n="lookLegend">What look do you want?</legend>
       <div class="seg" data-setting="style">
-        <button data-value="natural">Natural</button>
-        <button data-value="longlegs">Long legs</button>
+        <button data-value="natural" data-i18n="natural">Natural</button>
+        <button data-value="longlegs" data-i18n="longlegs">Long legs</button>
       </div>
       <p class="hint" id="style-hint"></p>
     </fieldset>
     <fieldset>
-      <legend>What is the photo about?</legend>
+      <legend data-i18n="aboutLegend">What is the photo about?</legend>
       <div class="seg" data-setting="goal">
-        <button data-value="her">Her</button>
-        <button data-value="place">Her + the place</button>
+        <button data-value="her" data-i18n="her">Her</button>
+        <button data-value="place" data-i18n="herPlaceLong">Her + the place</button>
       </div>
     </fieldset>
-    <button id="btn-start" class="primary">Start camera</button>
-    <button id="btn-install-start" class="ghost" hidden>Install app</button>
+    <button id="btn-start" class="primary" data-i18n="startCamera">Start camera</button>
+    <div class="start-links">
+      <button id="btn-guide-start" class="ghost" data-i18n="howToUse">How to use</button>
+      <button id="btn-install-start" class="ghost" data-i18n="installApp" hidden>Install app</button>
+    </div>
     <p id="start-error" class="error" hidden></p>
   </section>
 
   <section id="sheet" hidden>
     <div class="sheet-body">
-      <header><h2>Settings</h2><button id="btn-sheet-close" class="icon-btn" aria-label="Close">✕</button></header>
-      <div class="row"><span>Look</span>
-        <div class="seg" data-setting="style"><button data-value="natural">Natural</button><button data-value="longlegs">Long legs</button></div></div>
-      <div class="row"><span>About</span>
-        <div class="seg" data-setting="goal"><button data-value="her">Her</button><button data-value="place">Her + place</button></div></div>
-      <div class="row"><span>Shot</span>
-        <div class="seg" data-setting="target"><button data-value="auto">Auto</button><button data-value="full">Full</button><button data-value="half">Half</button><button data-value="close">Close</button></div></div>
-      <label class="row"><span>Her height (cm)</span><input id="set-height" type="number" inputmode="numeric" min="120" max="200" step="1"></label>
-      <label class="row" id="row-brightness" hidden><span>Brightness</span><input id="set-brightness" type="range"></label>
-      <label class="row"><span>Photo size</span><select id="set-photo"></select></label>
-      <label class="row" id="row-camera" hidden><span>Camera</span><select id="set-camera"></select></label>
-      <label class="row"><span>This lens is</span>
-        <select id="set-lens"><option value="1">Main (1x)</option><option value="0.6">Ultra-wide (0.6x)</option><option value="3">Telephoto (3x)</option></select></label>
-      <label class="row toggle"><span>Grid lines</span><input type="checkbox" data-setting="grid"></label>
-      <label class="row toggle"><span>Voice instructions</span><input type="checkbox" data-setting="voice"></label>
-      <label class="row toggle"><span>Vibrate when ready</span><input type="checkbox" data-setting="vibrate"></label>
-      <label class="row toggle"><span>Show measurements</span><input type="checkbox" data-setting="hud"></label>
-      <label class="row toggle"><span>Save every photo automatically</span><input type="checkbox" data-setting="autosave"></label>
+      <header><h2 data-i18n="settings">Settings</h2><button id="btn-sheet-close" class="icon-btn" data-i18n-aria="close" aria-label="Close">✕</button></header>
+      <div class="row"><span>Language / 语言</span>
+        <div class="seg" data-setting="lang"><button data-value="en">English</button><button data-value="zh">中文</button></div></div>
+      <div class="row"><span data-i18n="look">Look</span>
+        <div class="seg" data-setting="style"><button data-value="natural" data-i18n="natural">Natural</button><button data-value="longlegs" data-i18n="longlegs">Long legs</button></div></div>
+      <div class="row"><span data-i18n="about">About</span>
+        <div class="seg" data-setting="goal"><button data-value="her" data-i18n="her">Her</button><button data-value="place" data-i18n="herPlace">Her + place</button></div></div>
+      <div class="row"><span data-i18n="shot">Shot</span>
+        <div class="seg" data-setting="target"><button data-value="auto" data-i18n="auto">Auto</button><button data-value="full" data-i18n="full">Full</button><button data-value="half" data-i18n="half">Half</button><button data-value="close" data-i18n="closeShot">Close</button></div></div>
+      <label class="row"><span data-i18n="herHeight">Her height (cm)</span><input id="set-height" type="number" inputmode="numeric" min="120" max="200" step="1"></label>
+      <label class="row" id="row-brightness" hidden><span data-i18n="brightness">Brightness</span><input id="set-brightness" type="range"></label>
+      <label class="row"><span data-i18n="photoSize">Photo size</span><select id="set-photo"></select></label>
+      <label class="row" id="row-camera" hidden><span data-i18n="camera">Camera</span><select id="set-camera"></select></label>
+      <label class="row"><span data-i18n="thisLens">This lens is</span>
+        <select id="set-lens"><option value="1" data-i18n="lensMain">Main (1x)</option><option value="0.6" data-i18n="lensWide">Ultra-wide (0.6x)</option><option value="3" data-i18n="lensTele">Telephoto (3x)</option></select></label>
+      <label class="row toggle"><span data-i18n="gridLines">Grid lines</span><input type="checkbox" data-setting="grid"></label>
+      <label class="row toggle"><span data-i18n="voice">Voice instructions</span><input type="checkbox" data-setting="voice"></label>
+      <label class="row toggle"><span data-i18n="vibrate">Vibrate when ready</span><input type="checkbox" data-setting="vibrate"></label>
+      <label class="row toggle"><span data-i18n="showMeasure">Show measurements</span><input type="checkbox" data-setting="hud"></label>
+      <label class="row toggle"><span data-i18n="autosave">Save every photo automatically</span><input type="checkbox" data-setting="autosave"></label>
       <div id="ai-section">
-        <h3>AI Coach</h3>
-        <p class="hint">When you tap the AI button on the camera screen, the app sends one picture of the view to Anthropic's Claude, using your own API key. It suggests a recipe, where she should stand, and what to fix in the background. Nothing is sent at any other time.</p>
-        <label class="row"><span>API key</span><input id="set-ai-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <div class="row buttons"><button id="btn-ai-save" class="ghost">Save key</button><button id="btn-ai-forget" class="ghost" hidden>Remove key</button><span id="ai-key-state" class="hint"></span></div>
-        <label class="row"><span>AI model</span>
-          <select id="set-ai-model"><option value="claude-opus-5-5">Claude Opus 5.5: best advice</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5: faster, lower cost</option><option value="claude-haiku-5-5">Claude Haiku 5.5: fastest, lowest cost</option></select></label>
-        <p class="hint">Create a key at platform.claude.com under API keys. The key is stored only in this browser on this phone. Set a monthly spend limit on your Anthropic account.</p>
+        <h3 data-i18n="aiCoach">AI Coach</h3>
+        <p class="hint" data-i18n="aiExplain"></p>
+        <label class="row"><span data-i18n="apiKey">API key</span><input id="set-ai-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <div class="row buttons"><button id="btn-ai-save" class="ghost" data-i18n="saveKey">Save key</button><button id="btn-ai-forget" class="ghost" data-i18n="removeKey" hidden>Remove key</button><span id="ai-key-state" class="hint"></span></div>
+        <label class="row"><span data-i18n="aiModel">AI model</span>
+          <select id="set-ai-model"><option value="claude-opus-5-5" data-i18n="modelOpus">Claude Opus 5.5: best advice</option><option value="claude-sonnet-5-5" data-i18n="modelSonnet">Claude Sonnet 5.5: faster, lower cost</option><option value="claude-haiku-5-5" data-i18n="modelHaiku">Claude Haiku 5.5: fastest, lowest cost</option></select></label>
+        <p class="hint" data-i18n="keyHint"></p>
       </div>
       <div class="row buttons">
-        <button id="btn-reset-shots" class="ghost">Reset shot list</button>
-        <button id="btn-install" class="ghost" hidden>Install app</button>
+        <button id="btn-guide" class="ghost" data-i18n="howToUse">How to use</button>
+        <button id="btn-reset-shots" class="ghost" data-i18n="resetShots">Reset shot list</button>
+        <button id="btn-install" class="ghost" data-i18n="installApp" hidden>Install app</button>
       </div>
-      <p class="hint">Zoom: tap a zoom button, drag along the buttons for in-between values such as 1.3x, or pinch the picture with two fingers.</p>
+      <p class="hint" data-i18n="zoomHint"></p>
       <p class="hint" id="install-hint"></p>
-      <p class="hint">Photos are saved to your phone's Download folder. Nothing is uploaded: all coaching runs on this phone.</p>
+      <p class="hint" data-i18n="saveHint"></p>
     </div>
   </section>
 
   <section id="recipes" hidden>
     <div class="sheet-body">
-      <header><h2>Shot recipes</h2><button id="btn-recipes-close" class="icon-btn" aria-label="Close">✕</button></header>
-      <p class="hint">Pick a look. A dashed outline shows where she should be. Follow the banner until the frame turns green.</p>
+      <header><h2 data-i18n="recipesTitle">Shot recipes</h2><button id="btn-recipes-close" class="icon-btn" data-i18n-aria="close" aria-label="Close">✕</button></header>
+      <p class="hint" data-i18n="recipesHint"></p>
       <div id="recipe-list"></div>
     </div>
   </section>
 
+  <section id="guide" hidden>
+    <div class="sheet-body">
+      <header><h2 data-i18n="guideTitle">How to use Photo Coach</h2><button id="btn-guide-close" class="icon-btn" data-i18n-aria="close" aria-label="Close">✕</button></header>
+      <ol class="guide-list">
+        <li><b data-i18n="g1t"></b><span data-i18n="g1"></span></li>
+        <li><b data-i18n="g2t"></b><span data-i18n="g2"></span></li>
+        <li><b data-i18n="g3t"></b><span data-i18n="g3"></span></li>
+        <li><b data-i18n="g4t"></b><span data-i18n="g4"></span></li>
+        <li><b data-i18n="g5t"></b><span data-i18n="g5"></span></li>
+        <li><b data-i18n="g6t"></b><span data-i18n="g6"></span></li>
+      </ol>
+      <button id="btn-guide-ok" class="primary" data-i18n="gotIt">Got it</button>
+    </div>
+  </section>
+
   <section id="review" hidden>
-    <img id="review-img" alt="Last photo">
+    <img id="review-img" data-i18n-aria="lastPhoto" alt="">
     <div class="review-bar">
       <span id="review-size"></span>
-      <button id="btn-review-close" class="ghost">Back</button>
-      <button id="btn-review-share" class="ghost">Share</button>
-      <button id="btn-review-save" class="primary">Save</button>
+      <button id="btn-review-close" class="ghost" data-i18n="back">Back</button>
+      <button id="btn-review-share" class="ghost" data-i18n="share">Share</button>
+      <button id="btn-review-save" class="primary" data-i18n="save">Save</button>
     </div>
   </section>
 

@@ -5,6 +5,7 @@ import { Tilt } from './sensors.js';
 import { drawOverlay } from './overlay.js';
 import { cueSvg } from './icons.js';
 import { demoScene } from './demo.js';
+import { applyI18n, detectLang, getLang, recipeText, setLang, t, tc } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -15,6 +16,7 @@ const DEFAULTS = {
   style: 'natural', goal: 'her', target: 'auto', heightCm: 160,
   grid: true, voice: false, vibrate: true, hud: true, photoSize: 'max', autosave: true,
   cameraId: null, lensBase: {}, aiModel: 'claude-opus-5-5',
+  lang: null, seenGuide: false,
 };
 const STORE_KEY = 'photocoach.settings.v1';
 const settings = { ...DEFAULTS };
@@ -22,15 +24,8 @@ try { Object.assign(settings, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'
 if (settings.hq === false) settings.photoSize = 'preview'; // setting from the first version
 delete settings.hq;
 const saveSettings = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch { /* ignore */ } };
-
-const LABELS = {
-  style: { natural: 'Natural', longlegs: 'Long legs' },
-  goal: { her: 'Her', place: 'Her + place' },
-};
-const STYLE_HINTS = {
-  natural: 'True proportions: stand further back, zoom 2x, phone upright at her waist height.',
-  longlegs: 'Longer legs: 1x lens, phone low, her toes near the bottom edge. Looks stylised.',
-};
+if (settings.lang !== 'en' && settings.lang !== 'zh') settings.lang = detectLang(); // first run: follow the phone's language
+setLang(settings.lang);
 
 // ---------- Elements ----------
 const app = $('app'), stage = $('stage'), frame = $('frame'), video = $('video'), overlay = $('overlay');
@@ -81,16 +76,32 @@ function refreshSettingsUI() {
     seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(settings[seg.dataset.setting] === b.dataset.value)));
   });
   document.querySelectorAll('input[type="checkbox"][data-setting]').forEach((c) => { c.checked = !!settings[c.dataset.setting]; });
-  $('btn-style').textContent = LABELS.style[settings.style];
-  $('btn-goal').textContent = LABELS.goal[settings.goal];
-  $('style-hint').textContent = STYLE_HINTS[settings.style];
+  $('btn-style').textContent = t(settings.style === 'longlegs' ? 'longlegs' : 'natural');
+  $('btn-goal').textContent = t(settings.goal === 'place' ? 'herPlace' : 'her');
+  $('style-hint').textContent = t(settings.style === 'longlegs' ? 'hintLonglegs' : 'hintNatural');
   $('set-height').value = settings.heightCm;
   $('set-ai-model').value = settings.aiModel;
   hud.hidden = !settings.hud;
 }
 function setSetting(key, value) {
-  settings[key] = value; saveSettings(); refreshSettingsUI();
+  settings[key] = value; saveSettings();
+  if (key === 'lang') applyLanguage(); else refreshSettingsUI();
   shown.key = null; // re-announce with the new rules
+}
+
+// ---------- Language ----------
+// Rewrites every piece of text on screen. Runs at start and whenever the language is switched.
+function applyLanguage() {
+  setLang(settings.lang);
+  applyI18n();
+  refreshSettingsUI();
+  refreshAiUI();
+  renderRecipes();
+  refreshInstall();
+  tipEl.dataset.label = t('tip');
+  if (running) buildPhotoSizes();
+  if (aiAdvice && !$('ai-card').hidden && !$('ai-body').hidden) showAiAdvice(aiAdvice, aiApplied);
+  shown.key = null; tipState.id = null; // show the current instruction again, in the new language
 }
 document.querySelectorAll('.seg[data-setting]').forEach((seg) => {
   seg.addEventListener('click', (e) => {
@@ -125,22 +136,27 @@ function recipeThumb(id) {
   const line = g.line ? `<path d="M3 ${g.line * 40}h24" stroke="#ff7a59" stroke-width="1"/>` : '';
   return `<svg viewBox="0 0 30 40" aria-hidden="true">${box}<g fill="#f2f4f6"><circle cx="${cx}" cy="${top + r}" r="${r}"/><rect x="${cx - bw / 2}" y="${top + 2.4 * r}" width="${bw}" height="${Math.min(g.bottom * 40, 38.5) - top - 2.4 * r}" rx="${Math.min(bw * 0.35, 3)}"/></g>${line}</svg>`;
 }
-function buildRecipes() {
+const recipeName = (id, key = 'name') => recipeText(RECIPES.find((r) => r.id === id))[key];
+// Draws the recipe list and the recipe button in the current language.
+function renderRecipes() {
   const card = (id, name, lens, when, how) =>
     `<button class="recipe" data-recipe="${id}">${recipeThumb(id)}<span><b>${name}</b>${lens ? `<i>${lens}</i>` : ''}<small>${when}</small>${how ? `<small>${how}</small>` : ''}</span></button>`;
   $('recipe-list').innerHTML =
-    card('', 'Free coaching', '', 'No recipe. The coach checks distance, phone height, framing and light.', '') +
-    RECIPES.map((r) => card(r.id, r.name, r.lens, r.when, r.how)).join('');
-  setRecipe(null);
+    card('', t('freeCoaching'), '', t('freeDesc'), '') +
+    RECIPES.map(recipeText).map((r) => card(r.id, r.name, r.lens, r.when, r.how)).join('');
+  refreshRecipeUI();
+}
+function refreshRecipeUI() {
+  refreshPos();
+  $('btn-recipe').textContent = recipe ? recipeName(recipe, 'short') : t('recipes');
+  $('btn-recipe').classList.toggle('active', !!recipe);
+  $('btn-style').hidden = !!recipe; $('btn-goal').hidden = !!recipe; // the look and goal belong to free coaching
+  document.querySelectorAll('#recipe-list .recipe').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.recipe || null) === recipe)));
 }
 function setRecipe(id) {
   recipe = id || null;
   recipePos = recipe === 'diagonal' ? 'auto' : 'middle';
-  refreshPos();
-  $('btn-recipe').textContent = recipe ? RECIPES.find((r) => r.id === recipe).short : 'Recipes';
-  $('btn-recipe').classList.toggle('active', !!recipe);
-  $('btn-style').hidden = !!recipe; $('btn-goal').hidden = !!recipe; // the look and goal belong to free coaching
-  document.querySelectorAll('#recipe-list .recipe').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.recipe || null) === recipe)));
+  refreshRecipeUI();
   shown.key = null; tipState.id = null;
   const lim = zoomLimits();
   if (recipe && lim) setEffectiveZoom(recipeZoom(recipe, lim.max)); // start on the lens the recipe uses
@@ -149,7 +165,7 @@ function setRecipe(id) {
 function refreshPos() {
   const box = $('pos');
   box.hidden = !recipe;
-  box.querySelector('[data-pos="middle"]').textContent = recipe === 'diagonal' ? 'Auto' : 'Middle';
+  box.querySelector('[data-pos="middle"]').textContent = t(recipe === 'diagonal' ? 'auto' : 'middle');
   box.querySelectorAll('button').forEach((b) => {
     const value = b.dataset.pos === 'middle' && recipe === 'diagonal' ? 'auto' : b.dataset.pos;
     b.setAttribute('aria-pressed', String(value === recipePos));
@@ -173,16 +189,18 @@ $('recipes').addEventListener('click', (e) => {
 });
 
 // ---------- AI Coach ----------
-// One camera frame goes to Claude, only when the user taps the AI button. The API key is
-// the user's own and never leaves this phone except in that request.
+// One camera frame goes to Claude, only when the user taps Ask AI or Check again. The API
+// key is the user's own and never leaves this phone except in that request.
+// The answer is applied straight away (recipe, her position, zoom, brightness), then the
+// steps are shown; Undo puts everything back.
 const KEY_STORE = 'photocoach.apikey';
 const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; } };
 function refreshAiUI() {
   const has = !!getKey();
-  $('ai-key-state').textContent = has ? 'A key is saved on this phone.' : 'No key saved yet.';
+  $('ai-key-state').textContent = t(has ? 'keySaved' : 'keyNone');
   $('btn-ai-forget').hidden = !has;
   $('set-ai-key').value = '';
-  $('set-ai-key').placeholder = has ? 'Paste a new key to replace it' : 'Paste your API key';
+  $('set-ai-key').placeholder = t(has ? 'keyPlaceholderNew' : 'keyPlaceholder');
 }
 $('btn-ai-save').addEventListener('click', () => {
   const value = $('set-ai-key').value.trim();
@@ -196,65 +214,136 @@ $('btn-ai-forget').addEventListener('click', () => {
 });
 $('set-ai-model').addEventListener('change', (e) => setSetting('aiModel', e.target.value));
 
-let aiBusy = false, aiAdvice = null;
-function showAiStatus(text) {
-  $('ai-card').hidden = false; $('ai-body').hidden = true; $('btn-ai-use').hidden = true;
+let aiBusy = false;
+let aiAdvice = null;                   // the last answer
+let aiAt = 0;                          // when it arrived
+let aiApplied = { brightness: null };  // what the app changed for it besides recipe and zoom
+let aiUndo = null;                     // the setup before the last answer was applied
+
+const aiCard = $('ai-card');
+function aiButtons(...ids) {
+  for (const id of ['setup', 'undo', 'again', 'ok', 'close']) $(`btn-ai-${id}`).hidden = !ids.includes(id);
+}
+function showAiStatus(text, ...buttons) {
+  aiCard.hidden = false; aiCard.classList.remove('mini', 'good');
+  $('ai-body').hidden = true;
   $('ai-status').hidden = false; $('ai-status').textContent = text;
+  aiButtons(...buttons);
 }
-function showAiAdvice(advice) {
-  aiAdvice = advice;
-  const r = RECIPES.find((x) => x.id === advice.recipe);
-  const where = advice.position === 'left' ? 'on the left' : advice.position === 'right' ? 'on the right' : 'in the middle';
-  $('ai-status').hidden = true; $('ai-body').hidden = false; $('ai-card').hidden = false;
-  $('ai-scene').textContent = advice.scene || '';
-  $('ai-suggest').textContent = r ? `Try "${r.name}", with her ${where}.` : `Free coaching suits this, with her ${where}.`;
-  $('ai-reason').textContent = advice.reason || '';
-  const list = $('ai-fixes'); list.replaceChildren();
-  for (const f of advice.fixes) { const li = document.createElement('li'); li.textContent = f; list.append(li); }
-  list.hidden = !advice.fixes.length;
-  $('ai-pose').textContent = advice.pose ? `Say to her: ${advice.pose}` : '';
-  $('btn-ai-use').hidden = false;
-  $('btn-ai-use').textContent = r ? 'Use this recipe' : 'Use free coaching';
+function showAiAdvice(advice, applied) {
+  aiCard.hidden = false; aiCard.classList.remove('mini');
+  aiCard.classList.toggle('good', advice.ready);
+  $('ai-status').hidden = true; $('ai-body').hidden = false;
+  $('ai-scene').textContent = advice.scene;
+  $('ai-verdict').textContent = t(advice.ready ? 'aiReady' : 'aiSetFor');
+
+  // What is set right now, as small labels.
+  const where = recipe ? recipePos : advice.position;
+  const chips = [
+    recipe ? recipeName(recipe) : t('freeCoaching'),
+    t(where === 'left' ? 'aiHerLeft' : where === 'right' ? 'aiHerRight' : where === 'auto' ? 'aiHerAuto' : 'aiHerMiddle'),
+  ];
+  if (zoomLimits()) chips.push(fmtZoom(zoomNow));
+  if (applied.brightness) chips.push(t(applied.brightness === 'brighter' ? 'aiBrighter' : 'aiDarker'));
+  const el = (tag, text) => { const n = document.createElement(tag); n.textContent = text; return n; };
+  $('ai-set').replaceChildren(...chips.map((c) => el('span', c)));
+
+  $('ai-reason').textContent = advice.reason;
+  $('ai-steps').replaceChildren(...advice.steps.map((s) => el('li', s)));
+  $('ai-steps').hidden = !advice.steps.length; $('ai-steps-label').hidden = !advice.steps.length;
+  $('ai-pose').textContent = advice.pose ? `${t('aiSay')} ${advice.pose}` : '';
+  $('ai-pose').hidden = !advice.pose;
+  aiButtons(aiUndo ? 'undo' : '', 'again', 'ok');
 }
-async function askAi() {
-  if (aiBusy) return;
-  if (DEMO) { showAiStatus('AI Coach needs the real camera. It is off in practice mode.'); return; }
-  if (!getKey()) {
-    $('sheet').hidden = false;
-    $('ai-section').scrollIntoView({ block: 'start' });
-    return;
+
+// Put the answer into effect. Returns what was changed that the labels cannot read back.
+function applyAdvice(advice) {
+  aiUndo = { recipe, recipePos, zoom: zoomNow, brightness: brightnessNow() };
+  const applied = { brightness: null };
+  setRecipe(advice.recipe === 'free' ? null : advice.recipe); // a recipe also selects its own zoom
+  if (recipe) setPos(advice.position);
+  else if (advice.zoom && zoomLimits()) setEffectiveZoom(snapZoom(advice.zoom));
+  const r = DEMO ? null : camera.brightnessRange;
+  if (r && advice.brightness !== 'keep') {
+    const nudge = (r.max - r.min) / 8;
+    setBrightness(brightnessNow() + (advice.brightness === 'brighter' ? nudge : -nudge));
+    applied.brightness = advice.brightness;
   }
+  return applied;
+}
+
+// What the phone already knows, sent along with the picture.
+function aiReadings() {
+  const m = lastMetrics, lim = zoomLimits(), r1 = (v) => Math.round(v * 10) / 10;
+  const top = lastResult.state === 'fix' ? lastResult.fixes[0] : null;
+  return {
+    person_detected: !!m.person,
+    shot: m.person ? SHOT_NAMES[m.shot] : null,
+    distance_m: m.person && m.distanceM ? r1(m.distanceM) : null,
+    zoom: r1(zoomNow),
+    zoom_range: lim ? [r1(lim.min), r1(lim.max)] : null,
+    zoom_buttons: [...$('zooms').querySelectorAll('button')].map((b) => `${b.dataset.zoom}x`),
+    phone_tilt_deg: tilt.available && typeof tilt.pitch === 'number' ? Math.round(tilt.pitch) : null,
+    other_people_detected: crowd > 0.5,
+    face_brightness_0_to_255: light && typeof light.face === 'number' ? Math.round(light.face) : null,
+    background_brightness_0_to_255: light && typeof light.background === 'number' ? Math.round(light.background) : null,
+    brightness_control: !!camera.brightnessRange,
+    app_is_telling_him_now: top ? top.text : lastResult.state === 'ready' ? 'Good. Take the shot.' : null,
+    current_mode: recipe ? `recipe "${recipe}", her position ${recipePos}` : 'free coaching',
+    look_in_free_mode: settings.style,
+    her_height_cm: settings.heightCm,
+  };
+}
+
+async function askAi(again = false) {
+  if (aiBusy) return;
+  if (DEMO) { showAiStatus(t('aiDemo'), 'ok'); return; }
+  if (!getKey()) { showAiStatus(t('aiNeedKey'), 'setup', 'ok'); return; }
   if (!running || !video.videoWidth) return;
+  // "Check again" tells the AI what it advised before, so it can say what is still wrong.
+  const previous = again && aiAdvice && performance.now() - aiAt < 5 * 60000 ? aiAdvice : null;
   aiBusy = true; $('btn-ai').classList.add('busy');
-  showAiStatus('Looking at the scene…');
+  showAiStatus(t(previous ? 'aiChecking' : 'aiLooking'));
   try {
     const { askCoach, frameToBase64 } = await import('./ai.js'); // loaded only when first used
-    const m = lastMetrics;
-    const measurements = {
-      person_detected: !!m.person,
-      shot: m.person ? SHOT_NAMES[m.shot] : null,
-      distance_m: m.person && m.distanceM ? Math.round(m.distanceM * 10) / 10 : null,
-      zoom: Math.round(zoomNow * 10) / 10,
-      zoom_buttons: [...$('zooms').querySelectorAll('button')].map((b) => `${b.dataset.zoom}x`),
-      phone_tilt_deg: tilt.available && typeof tilt.pitch === 'number' ? Math.round(tilt.pitch) : null,
-      other_people_detected: crowd > 0.5,
-      current_mode: recipe ? `recipe "${recipe}", her position ${recipePos}` : `free coaching, ${settings.style} look, photo about ${settings.goal}`,
-    };
-    const res = await askCoach({ apiKey: getKey(), model: settings.aiModel, imageBase64: frameToBase64(video), measurements });
-    if (res.ok) showAiAdvice(res.advice); else showAiStatus(res.message);
+    const res = await askCoach({
+      apiKey: getKey(), model: settings.aiModel, imageBase64: frameToBase64(video),
+      readings: aiReadings(), language: getLang(), previous,
+    });
+    if (res.ok) {
+      aiAdvice = res.advice; aiAt = performance.now();
+      aiApplied = applyAdvice(res.advice);
+      showAiAdvice(res.advice, aiApplied);
+      speak(res.advice.ready ? t('aiReady') : res.advice.steps[0] || '');
+    } else {
+      showAiStatus(res.message, 'ok');
+    }
   } catch {
-    showAiStatus('The AI Coach could not start. Check your internet and try again.');
+    showAiStatus(t('aiStartFail'), 'ok');
   }
   aiBusy = false; $('btn-ai').classList.remove('busy');
 }
-$('btn-ai').addEventListener('click', askAi);
-$('btn-ai-close').addEventListener('click', () => { $('ai-card').hidden = true; });
-$('btn-ai-use').addEventListener('click', () => {
-  if (!aiAdvice) return;
-  const known = RECIPES.some((r) => r.id === aiAdvice.recipe);
-  setRecipe(known ? aiAdvice.recipe : null);
-  if (known) setPos(aiAdvice.position);
-  $('ai-card').hidden = true;
+$('btn-ai').addEventListener('click', () => askAi(false));
+$('btn-ai-again').addEventListener('click', () => askAi(true));
+$('btn-ai-close').addEventListener('click', () => { aiCard.hidden = true; });
+// OK shrinks the card to just the steps, so the picture is visible while he follows them.
+$('btn-ai-ok').addEventListener('click', () => {
+  const keep = !$('ai-body').hidden && aiAdvice && (aiAdvice.steps.length || aiAdvice.pose);
+  if (!keep) { aiCard.hidden = true; return; }
+  aiCard.classList.add('mini');
+  aiButtons('again', 'close');
+});
+$('btn-ai-undo').addEventListener('click', () => {
+  if (!aiUndo) return;
+  setRecipe(aiUndo.recipe);
+  if (aiUndo.recipe) { recipePos = aiUndo.recipePos; refreshPos(); }
+  setEffectiveZoom(aiUndo.zoom);
+  setBrightness(aiUndo.brightness);
+  aiUndo = null; aiAdvice = null; aiCard.hidden = true;
+});
+$('btn-ai-setup').addEventListener('click', () => {
+  aiCard.hidden = true; $('sheet').hidden = false;
+  $('ai-section').scrollIntoView({ block: 'start' });
 });
 
 // ---------- Zoom, brightness, camera choice ----------
@@ -376,11 +465,16 @@ function buildBrightness() {
   if (!r) return;
   for (const el of [$('brightness'), $('set-brightness')]) {
     el.min = r.min; el.max = r.max; el.step = r.step; el.value = 0;
-    el.oninput = () => {
-      camera.setBrightness(Number(el.value));
-      $('brightness').value = el.value; $('set-brightness').value = el.value;
-    };
+    el.oninput = () => setBrightness(Number(el.value));
   }
+}
+const brightnessNow = () => Number($('brightness').value) || 0;
+function setBrightness(value) {
+  const r = DEMO ? null : camera.brightnessRange;
+  if (!r) return;
+  const v = Math.min(r.max, Math.max(r.min, Math.round(value / r.step) * r.step));
+  camera.setBrightness(v);
+  $('brightness').value = v; $('set-brightness').value = v;
 }
 
 // Photo size. Chrome on Android can take a separate full-resolution still, so the size is
@@ -396,11 +490,11 @@ async function buildPhotoSizes() {
   if (camera.hasStillCapture && !DEMO) {
     const max = await camera.photoMax();
     const maxMP = max ? (max.w * max.h) / 1e6 : null;
-    opts.push(['max', max ? `Highest: ${fmtMP(maxMP)} (${max.w} × ${max.h})` : 'Highest the camera offers']);
-    for (const mp of [50, 12, 8, 3]) if (maxMP && mp < maxMP * 0.9) opts.push([String(mp), `About ${mp} MP`]);
-    opts.push(['preview', 'Preview frame: fastest, about 3 MP']);
+    opts.push(['max', max ? t('photoMax', { mp: fmtMP(maxMP), w: max.w, h: max.h }) : t('photoMaxUnknown')]);
+    for (const mp of [50, 12, 8, 3]) if (maxMP && mp < maxMP * 0.9) opts.push([String(mp), t('photoAbout', { mp })]);
+    opts.push(['preview', t('photoPreview')]);
   } else {
-    opts.push(['max', 'High: about 8 MP'], ['3', 'Standard: about 3 MP']);
+    opts.push(['max', t('photoHigh')], ['3', t('photoStd')]);
   }
   const sel = $('set-photo');
   sel.innerHTML = opts.map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
@@ -414,7 +508,7 @@ $('set-photo').addEventListener('change', (e) => {
 async function buildCameraList() {
   rearCameras = await camera.listRearCameras().catch(() => []);
   const sel = $('set-camera');
-  sel.innerHTML = rearCameras.map((c, i) => `<option value="${c.id}">${c.label.replace(/[<>&"]/g, '') || `Camera ${i + 1}`}</option>`).join('');
+  sel.innerHTML = rearCameras.map((c, i) => `<option value="${c.id}">${c.label.replace(/[<>&"]/g, '') || t('cameraN', { n: i + 1 })}</option>`).join('');
   sel.value = camera.deviceId || '';
   $('row-camera').hidden = rearCameras.length < 2;
   $('btn-flip').style.visibility = rearCameras.length < 2 ? 'hidden' : 'visible';
@@ -471,25 +565,25 @@ function present(result, now) {
   shown.key = key;
   app.dataset.state = result.state;
   if (top) {
-    coachText.textContent = top.text; coachIcon.innerHTML = cueSvg(top.cue); speak(top.say);
+    coachText.textContent = tc(top.text); coachIcon.innerHTML = cueSvg(top.cue); speak(tc(top.say));
   } else if (result.state === 'ready') {
-    coachText.textContent = 'Good. Take the shot.'; coachIcon.innerHTML = cueSvg('ok'); speak('Good. Take the shot.');
+    coachText.textContent = t('ready'); coachIcon.innerHTML = cueSvg('ok'); speak(t('ready'));
     if (settings.vibrate && navigator.vibrate) navigator.vibrate(40);
   } else {
     // Far away she can be too small to detect, so the outline is the guide.
-    coachText.textContent = recipe === 'scale' ? 'I cannot see her. If she is far away, line her up with the outline.' : 'Point the camera at her.';
+    coachText.textContent = t(recipe === 'scale' ? 'searchFar' : 'searchHer');
     coachIcon.innerHTML = cueSvg('search');
   }
 }
 
 function speak(text) {
-  if (!settings.voice || !('speechSynthesis' in window)) return;
+  if (!text || !settings.voice || !('speechSynthesis' in window)) return;
   const now = performance.now();
   if (text === lastSpoken.text && now - lastSpoken.at < 6000) return;
   lastSpoken = { text, at: now };
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'en-US'; u.rate = 1.05;
+  u.lang = getLang() === 'zh' ? 'zh-CN' : 'en-US'; u.rate = 1.05;
   speechSynthesis.speak(u);
 }
 
@@ -502,19 +596,19 @@ function presentTip(result, now) {
     tipState.id = null;
   }
   if (!tipState.id && next && (tipState.rest.get(next.id) || 0) < now) {
-    tipState.id = next.id; tipState.since = now; tipEl.textContent = next.text;
+    tipState.id = next.id; tipState.since = now; tipEl.textContent = tc(next.text);
   }
-  tipEl.hidden = !tipState.id;
+  tipEl.hidden = !tipState.id || !aiCard.hidden; // the AI card uses the same space
 }
 
 function updateHud(m, ctx) {
   if (!settings.hud) return;
   const parts = [];
   if (m.person) {
-    parts.push(SHOT_NAMES[m.shot]);
-    if (m.distanceM) parts.push(`about ${m.distanceM < 10 ? m.distanceM.toFixed(1) : Math.round(m.distanceM)} m`);
+    parts.push(t(`shot_${m.shot}`));
+    if (m.distanceM) parts.push(t('hudAbout', { d: m.distanceM < 10 ? m.distanceM.toFixed(1) : Math.round(m.distanceM) }));
   }
-  if (typeof ctx.pitch === 'number') parts.push(`tilt ${ctx.pitch > 0 ? '+' : ''}${Math.round(ctx.pitch)}°`);
+  if (typeof ctx.pitch === 'number') parts.push(`${t('hudTilt')} ${ctx.pitch > 0 ? '+' : ''}${Math.round(ctx.pitch)}°`);
   parts.push(`${Math.round(ctx.zoom * 10) / 10}x`);
   hud.innerHTML = parts.map((p) => `<span>${p}</span>`).join('');
 }
@@ -523,6 +617,7 @@ function updateHud(m, ctx) {
 let lastDetect = 0, lastLight = 0, light = null;
 let smooth = null;      // landmarks smoothed over time to steady the markers
 let lastMetrics = { person: false };
+let lastResult = { state: 'search', fixes: [], tips: [] };
 let subjectCentre = null; // where she was last frame, to stay on her when others walk in
 let crowd = 0;             // 0..1, how steadily other people are being seen
 
@@ -579,6 +674,7 @@ function tick() {
   }
 
   const result = recipe ? evaluateRecipe(m, recipe, ctx) : evaluate(m, settings, ctx);
+  lastResult = result;
   present(result, now);
   presentTip(result, now);
   updateHud(m, ctx);
@@ -608,7 +704,7 @@ function download(photo) {
 async function demoPhoto() {
   const c = document.createElement('canvas'); c.width = 600; c.height = 800;
   const g = c.getContext('2d'); g.fillStyle = '#1b222b'; g.fillRect(0, 0, 600, 800);
-  g.fillStyle = '#fff'; g.font = '28px system-ui'; g.fillText('Practice mode photo', 150, 400);
+  g.fillStyle = '#fff'; g.font = '28px system-ui'; g.textAlign = 'center'; g.fillText(t('practicePhoto'), 300, 400);
   return { blob: await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)), source: 'preview' };
 }
 async function shoot() {
@@ -626,7 +722,7 @@ async function shoot() {
     const kind = !m.person ? 'detail' : m.shot === 'full' ? 'full' : m.shot === 'close' ? 'close' : 'half';
     shots.add(kind); refreshShots();
   } catch {
-    coachText.textContent = 'Could not take the photo. Try again.';
+    coachText.textContent = t('photoFail');
     shown.key = null;
   }
   busy = false;
@@ -654,11 +750,11 @@ $('btn-review-share').addEventListener('click', async () => {
 // ---------- Start ----------
 function startError(err) {
   const name = err && err.name;
-  if (!navigator.mediaDevices) return 'The camera only works on a secure (https) address.';
-  if (name === 'NotAllowedError') return 'Camera access was blocked. Allow the camera for this site in the browser settings, then try again.';
-  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No rear camera was found on this device.';
-  if (name === 'NotReadableError') return 'The camera is in use by another app. Close it and try again.';
-  return `Could not start: ${(err && err.message) || 'unknown error'}.`;
+  if (!navigator.mediaDevices) return t('errInsecure');
+  if (name === 'NotAllowedError') return t('errBlocked');
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return t('errNoCam');
+  if (name === 'NotReadableError') return t('errBusy');
+  return t('errStart', { msg: (err && err.message) || '?' });
 }
 
 let wakeLock = null;
@@ -669,7 +765,7 @@ document.addEventListener('visibilitychange', () => { if (running && document.vi
 
 $('btn-start').addEventListener('click', async () => {
   const btn = $('btn-start'), err = $('start-error');
-  btn.disabled = true; btn.textContent = 'Starting…'; err.hidden = true;
+  btn.disabled = true; btn.textContent = t('starting'); err.hidden = true;
   try {
     await tilt.start(); // first, while we are still inside the tap (iPhone requirement)
     if (!DEMO) {
@@ -677,7 +773,7 @@ $('btn-start').addEventListener('click', async () => {
       try { await camera.start(settings.cameraId, streamSize()); } catch (e) {
         if (settings.cameraId && e.name !== 'NotAllowedError') await camera.start(null, streamSize()); else throw e;
       }
-      btn.textContent = 'Loading coach…';
+      btn.textContent = t('loadingCoach');
       landmarker = await modelReady;
       await buildCameraList();
     } else {
@@ -692,7 +788,7 @@ $('btn-start').addEventListener('click', async () => {
   } catch (e) {
     camera.stop();
     err.textContent = startError(e); err.hidden = false;
-    btn.disabled = false; btn.textContent = 'Start camera';
+    btn.disabled = false; btn.textContent = t('startCamera');
   }
 });
 
@@ -703,10 +799,7 @@ function refreshInstall() {
   const can = !!installEvent && !standalone();
   $('btn-install').hidden = !can; $('btn-install-start').hidden = !can;
   $('install-hint').textContent = standalone()
-    ? 'Installed: you are using the app version.'
-    : can ? 'Install puts Photo Coach on your home screen and lets it open without the browser bars.'
-    : IS_IOS ? 'To install on iPhone: tap Share, then "Add to Home Screen".'
-    : 'To install: open the Chrome menu (⋮) and choose "Install app" or "Add to Home screen".';
+    ? t('installed') : can ? t('installCan') : t(IS_IOS ? 'installIos' : 'installAndroid');
 }
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; refreshInstall(); });
 window.addEventListener('appinstalled', () => { installEvent = null; refreshInstall(); });
@@ -721,9 +814,16 @@ $('btn-install-start').addEventListener('click', install);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-refreshSettingsUI();
-refreshAiUI();
-buildRecipes();
-refreshInstall();
+// ---------- How to use ----------
+function showGuide(on) {
+  $('guide').hidden = !on;
+  if (!on && !settings.seenGuide) { settings.seenGuide = true; saveSettings(); }
+}
+for (const id of ['btn-guide', 'btn-guide-start']) $(id).addEventListener('click', () => { $('sheet').hidden = true; showGuide(true); });
+for (const id of ['btn-guide-close', 'btn-guide-ok']) $(id).addEventListener('click', () => showGuide(false));
+$('guide').addEventListener('click', (e) => { if (e.target === $('guide')) showGuide(false); });
+
+applyLanguage();
 layout();
 coachIcon.innerHTML = cueSvg('search');
+if (!settings.seenGuide) showGuide(true); // shown once, the first time the app is opened

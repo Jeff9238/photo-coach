@@ -1,6 +1,8 @@
 // Drawing on top of the camera preview: grid, level line, body markers and the
 // area the current instruction is about.
 
+import { t } from './i18n.js';
+
 const FIX = '#ffb53e', READY = '#37d67a';
 
 // Which landmark pairs to join so the user can see what the app is tracking.
@@ -28,7 +30,7 @@ export function drawOverlay(ctx, w, h, { landmarks, metrics, state, fixId, setti
     ctx.setLineDash([6 * u, 6 * u]); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = u;
     ctx.beginPath(); ctx.moveTo(w * 0.2, h * 0.94); ctx.lineTo(w * 0.8, h * 0.94); ctx.stroke();
     ctx.restore();
-    label(ctx, 'toes here', w * 0.5, h * 0.94 - 6 * u, u);
+    label(ctx, t('toesHere'),w * 0.5, h * 0.94 - 6 * u, u);
   }
 
   // Highlight the part of the frame the current instruction talks about.
@@ -99,12 +101,12 @@ function drawGhost(ctx, w, h, g, matched, u) {
   if (g.line) {
     ctx.strokeStyle = matched ? READY : FIX; ctx.lineWidth = 2 * u;
     ctx.beginPath(); ctx.moveTo(w * 0.12, g.line * h); ctx.lineTo(w * 0.88, g.line * h); ctx.stroke();
-    label(ctx, 'feet here', w * 0.84, g.line * h - 6 * u, u);
+    label(ctx, t('feetHere'),w * 0.84, g.line * h - 6 * u, u);
   }
 }
 
 function label(ctx, text, x, y, u) {
-  ctx.font = `600 ${11 * u}px system-ui, sans-serif`; ctx.textAlign = 'center';
+  ctx.font = `600 ${11 * u}px system-ui, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif`; ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillText(text, x + u, y + u);
   ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillText(text, x, y);
 }

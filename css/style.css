@@ -17,7 +17,7 @@
 html, body { height: 100%; margin: 0; }
 body {
   background: var(--bg); color: var(--text);
-  font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none;
   touch-action: manipulation;
 }
@@ -70,7 +70,9 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
   padding: 8px 14px; border-radius: 14px; background: rgba(15, 18, 22, .78); backdrop-filter: blur(8px);
   font-size: .92rem; color: #e6ebf0; text-wrap: balance; text-align: center;
 }
-#tip::before { content: "Tip  "; color: var(--accent); font-weight: 700; letter-spacing: .02em; }
+#tip::before { content: attr(data-label) "  "; color: var(--accent); font-weight: 700; letter-spacing: .02em; }
+/* Chinese has no spaces to break on, so let lines break anywhere but keep them balanced. */
+:lang(zh) #coach, :lang(zh) #tip { line-break: strict; word-break: normal; }
 #hud { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; gap: 6px; font-size: .72rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #hud span { padding: 3px 8px; border-radius: 999px; background: rgba(15, 18, 22, .7); color: #cfd6dd; }
 
@@ -165,6 +167,20 @@ legend { padding: 0; margin: 0 auto 8px; font-size: .85rem; color: var(--muted);
 .primary:disabled { opacity: .6; }
 .ghost { padding: 10px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-weight: 600; font-size: .9rem; }
 #btn-start { margin-top: 10px; }
+.seg.lang { width: min(100%, 13rem); border-radius: 999px; }
+.seg.lang button { padding: 7px 8px; border-radius: 999px; font-size: .85rem; }
+.start-links { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+/* ---------- How to use ---------- */
+#guide { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .6); display: flex; align-items: flex-end; justify-content: center; }
+#guide .sheet-body { display: flex; flex-direction: column; }
+.guide-list { margin: 4px 0 14px; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 12px; }
+.guide-list li { counter-increment: step; display: grid; grid-template-columns: 30px 1fr; column-gap: 12px; align-items: start; }
+.guide-list li::before { content: counter(step); grid-row: span 2; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #1c0a04; font-weight: 700; font-size: .9rem; }
+.guide-list b { font-size: 1rem; }
+.guide-list span { grid-column: 2; font-size: .9rem; color: #c9d1d9; line-height: 1.4; }
+#btn-guide-ok { align-self: center; }
+@media (min-aspect-ratio: 4/5) { #guide { align-items: center; } }
 
 /* ---------- Settings sheet ---------- */
 #sheet, #recipes { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .5); display: flex; align-items: flex-end; justify-content: center; }
@@ -193,12 +209,22 @@ legend { padding: 0; margin: 0 auto 8px; font-size: .85rem; color: var(--muted);
 #ai-card p { margin: 0 0 8px; }
 #ai-status { color: var(--text); }
 #ai-scene { font-size: .82rem; color: var(--muted); }
-#ai-suggest { font-size: 1.05rem; font-weight: 700; }
+#ai-verdict { font-size: 1.05rem; font-weight: 700; }
+#ai-card.good #ai-verdict { color: var(--ready); }
+#ai-set { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+#ai-set span { padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 22%, transparent); border: 1px solid var(--accent); font-size: .82rem; font-weight: 600; }
 #ai-reason { font-size: .9rem; color: #d7dde3; }
-#ai-fixes { margin: 0 0 8px; padding-left: 1.2rem; display: grid; gap: 4px; font-size: .95rem; }
-#ai-pose { font-size: .9rem; color: var(--accent); }
-.ai-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
-.ai-actions .primary { min-width: 0; padding: 10px 18px; }
+#ai-card .ai-label { margin-bottom: 4px; font-size: .78rem; font-weight: 700; color: var(--fix); letter-spacing: .02em; }
+#ai-steps { margin: 0 0 8px; padding-left: 1.4rem; display: grid; gap: 5px; font-size: 1rem; font-weight: 600; }
+#ai-pose { font-size: .92rem; color: var(--accent); }
+.ai-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 4px; }
+.ai-actions .primary { min-width: 0; padding: 10px 22px; }
+/* After OK the card shrinks to the steps only, so the picture stays visible while he follows them. */
+#ai-card.mini { padding: 10px 12px; max-height: 46%; background: rgba(15, 18, 22, .8); }
+#ai-card.mini #ai-scene, #ai-card.mini #ai-verdict, #ai-card.mini #ai-set, #ai-card.mini #ai-reason, #ai-card.mini .ai-label { display: none; }
+#ai-card.mini #ai-steps { font-size: .92rem; gap: 3px; margin-bottom: 4px; }
+#ai-card.mini #ai-pose { font-size: .85rem; margin-bottom: 4px; }
+#ai-card.mini .ghost { padding: 6px 14px; font-size: .82rem; }
 #ai-section { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
 #ai-section h3 { margin: 0 0 6px; font-size: 1rem; }
 #ai-section .hint { margin: 0 0 6px; }
