@@ -16,9 +16,16 @@ export class Camera {
 
   get active() { return !!this.track && this.track.readyState === 'live'; }
 
-  async start(deviceId) {
+  /** True when the browser can take a separate full-resolution still (Chrome on Android). */
+  get hasStillCapture() { return 'ImageCapture' in window; }
+
+  /**
+   * streamSize: preview size to ask for. Where the browser has no still capture (iPhone),
+   * the saved photo is a preview frame, so this is also the photo size.
+   */
+  async start(deviceId, streamSize = { w: 1920, h: 1440 }) {
     this.stop();
-    const size = { width: { ideal: 1920 }, height: { ideal: 1440 } }; // 4:3, like a normal photo
+    const size = { width: { ideal: streamSize.w }, height: { ideal: streamSize.h } }; // 4:3, like a normal photo
     const video = deviceId
       ? { deviceId: { exact: deviceId }, ...size }
       : { facingMode: { ideal: 'environment' }, ...size };
@@ -33,7 +40,22 @@ export class Camera {
 
   stop() {
     if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
-    this.stream = null; this.track = null; this.caps = {};
+    this.stream = null; this.track = null; this.caps = {}; this._photoCaps = undefined;
+  }
+
+  /** Largest still photo the camera offers, as { w, h }, or null when unknown. */
+  async photoMax() {
+    if (this._photoCaps !== undefined) return this._photoCaps;
+    this._photoCaps = null;
+    if (this.hasStillCapture && this.track) {
+      try {
+        const c = await new ImageCapture(this.track).getPhotoCapabilities();
+        if (c.imageWidth && c.imageWidth.max && c.imageHeight && c.imageHeight.max) {
+          this._photoCaps = { w: c.imageWidth.max, h: c.imageHeight.max };
+        }
+      } catch { /* not supported on this camera */ }
+    }
+    return this._photoCaps;
   }
 
   /** Rear cameras the browser lists. Labels are only filled in after permission is granted. */
@@ -80,15 +102,25 @@ export class Camera {
   }
 
   /**
-   * Take a photo. With fullQuality the browser's still-capture path is tried first
-   * (higher resolution on Android); if that fails or stalls we save the preview frame.
+   * Take a photo.
+   *   megapixels: a number (12, 8, 3 ...) for roughly that size, null for the largest
+   *   the camera offers, or 'preview' to save the preview frame (fastest).
+   * The still-capture path is tried first; if it fails or stalls we save the preview frame.
    */
-  async capture(fullQuality) {
-    if (fullQuality && 'ImageCapture' in window && this.track) {
-      try {
-        const blob = await withTimeout(new ImageCapture(this.track).takePhoto(), 5000);
-        if (blob && blob.size > 20000) return { blob, source: 'still' };
-      } catch { /* fall through to the preview frame */ }
+  async capture(megapixels) {
+    if (megapixels !== 'preview' && this.hasStillCapture && this.track) {
+      const attempts = [{}];
+      const max = await this.photoMax();
+      if (max && typeof megapixels === 'number' && megapixels * 1e6 < max.w * max.h) {
+        const k = Math.sqrt((megapixels * 1e6) / (max.w * max.h));
+        attempts.unshift({ imageWidth: Math.round(max.w * k), imageHeight: Math.round(max.h * k) });
+      }
+      for (const settings of attempts) {
+        try {
+          const blob = await withTimeout(new ImageCapture(this.track).takePhoto(settings), 6000);
+          if (blob && blob.size > 20000) return { blob, source: 'still' };
+        } catch { /* try the next option, then the preview frame */ }
+      }
     }
     const v = this.video;
     const canvas = document.createElement('canvas');

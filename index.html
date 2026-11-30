@@ -25,6 +25,7 @@
         <div id="flash"></div>
         <div id="focus-ring"></div>
       </div>
+      <div id="zoom-readout" aria-hidden="true"></div>
       <div id="coach" role="status" aria-live="polite">
         <span id="coach-icon" aria-hidden="true"></span>
         <span id="coach-text">Starting…</span>
@@ -98,6 +99,7 @@
         <div class="seg" data-setting="target"><button data-value="auto">Auto</button><button data-value="full">Full</button><button data-value="half">Half</button><button data-value="close">Close</button></div></div>
       <label class="row"><span>Her height (cm)</span><input id="set-height" type="number" inputmode="numeric" min="120" max="200" step="1"></label>
       <label class="row" id="row-brightness" hidden><span>Brightness</span><input id="set-brightness" type="range"></label>
+      <label class="row"><span>Photo size</span><select id="set-photo"></select></label>
       <label class="row" id="row-camera" hidden><span>Camera</span><select id="set-camera"></select></label>
       <label class="row"><span>This lens is</span>
         <select id="set-lens"><option value="1">Main (1x)</option><option value="0.6">Ultra-wide (0.6x)</option><option value="3">Telephoto (3x)</option></select></label>
@@ -105,12 +107,12 @@
       <label class="row toggle"><span>Voice instructions</span><input type="checkbox" data-setting="voice"></label>
       <label class="row toggle"><span>Vibrate when ready</span><input type="checkbox" data-setting="vibrate"></label>
       <label class="row toggle"><span>Show measurements</span><input type="checkbox" data-setting="hud"></label>
-      <label class="row toggle"><span>Full-quality photos</span><input type="checkbox" data-setting="hq"></label>
       <label class="row toggle"><span>Save every photo automatically</span><input type="checkbox" data-setting="autosave"></label>
       <div class="row buttons">
         <button id="btn-reset-shots" class="ghost">Reset shot list</button>
         <button id="btn-install" class="ghost" hidden>Install app</button>
       </div>
+      <p class="hint">Zoom: tap a zoom button, drag along the buttons for in-between values such as 1.3x, or pinch the picture with two fingers.</p>
       <p class="hint" id="install-hint"></p>
       <p class="hint">Photos are saved to your phone's Download folder. Nothing is uploaded: all coaching runs on this phone.</p>
     </div>
@@ -119,6 +121,7 @@
   <section id="review" hidden>
     <img id="review-img" alt="Last photo">
     <div class="review-bar">
+      <span id="review-size"></span>
       <button id="btn-review-close" class="ghost">Back</button>
       <button id="btn-review-share" class="ghost">Share</button>
       <button id="btn-review-save" class="primary">Save</button>
