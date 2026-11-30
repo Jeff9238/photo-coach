@@ -14,7 +14,7 @@ const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfo
 const DEFAULTS = {
   style: 'natural', goal: 'her', target: 'auto', heightCm: 160,
   grid: true, voice: false, vibrate: true, hud: true, photoSize: 'max', autosave: true,
-  cameraId: null, lensBase: {},
+  cameraId: null, lensBase: {}, aiModel: 'claude-opus-5-5',
 };
 const STORE_KEY = 'photocoach.settings.v1';
 const settings = { ...DEFAULTS };
@@ -85,6 +85,7 @@ function refreshSettingsUI() {
   $('btn-goal').textContent = LABELS.goal[settings.goal];
   $('style-hint').textContent = STYLE_HINTS[settings.style];
   $('set-height').value = settings.heightCm;
+  $('set-ai-model').value = settings.aiModel;
   hud.hidden = !settings.hud;
 }
 function setSetting(key, value) {
@@ -111,15 +112,16 @@ $('btn-sheet-close').addEventListener('click', () => { $('sheet').hidden = true;
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').hidden = true; });
 
 // ---------- Shot recipes ----------
-let recipe = null; // id of the active recipe, or null for free coaching
-const RECIPE_SHORT = { feet: 'Feet low', far: 'Far + zoom', clean: 'No crowd', diagonal: 'Diagonal' };
+let recipe = null;        // id of the active recipe, or null for free coaching
+let recipePos = 'middle'; // 'left' | 'middle' | 'right', or 'auto' for the diagonal recipe
 
 // Small picture of the target position, drawn from the same numbers as the live outline.
 function recipeThumb(id) {
   const box = '<rect x="1" y="1" width="28" height="38" rx="3" fill="#1d242c" stroke="#3a4450"/>';
   if (!id) return `<svg viewBox="0 0 30 40" aria-hidden="true">${box}<path d="M10.5 1v38M19.5 1v38M1 13.5h28M1 26.5h28" stroke="#55616e" stroke-width=".7"/></svg>`;
   const g = recipeGhost(id, null);
-  const H = (g.bottom - g.top) * 40, r = Math.min(0.075 * H, 3.4), bw = g.wide * H, cx = g.x * 30, top = g.top * 40;
+  const H = (g.bottom - g.top) * 40, cx = g.x * 30, top = g.top * 40;
+  const r = g.headR ? g.headR * 40 : Math.min(0.075 * H, 3.4), bw = g.bodyW ? g.bodyW * 40 : g.wide * H;
   const line = g.line ? `<path d="M3 ${g.line * 40}h24" stroke="#ff7a59" stroke-width="1"/>` : '';
   return `<svg viewBox="0 0 30 40" aria-hidden="true">${box}<g fill="#f2f4f6"><circle cx="${cx}" cy="${top + r}" r="${r}"/><rect x="${cx - bw / 2}" y="${top + 2.4 * r}" width="${bw}" height="${Math.min(g.bottom * 40, 38.5) - top - 2.4 * r}" rx="${Math.min(bw * 0.35, 3)}"/></g>${line}</svg>`;
 }
@@ -133,7 +135,9 @@ function buildRecipes() {
 }
 function setRecipe(id) {
   recipe = id || null;
-  $('btn-recipe').textContent = recipe ? RECIPE_SHORT[recipe] : 'Recipes';
+  recipePos = recipe === 'diagonal' ? 'auto' : 'middle';
+  refreshPos();
+  $('btn-recipe').textContent = recipe ? RECIPES.find((r) => r.id === recipe).short : 'Recipes';
   $('btn-recipe').classList.toggle('active', !!recipe);
   $('btn-style').hidden = !!recipe; $('btn-goal').hidden = !!recipe; // the look and goal belong to free coaching
   document.querySelectorAll('#recipe-list .recipe').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.recipe || null) === recipe)));
@@ -141,12 +145,116 @@ function setRecipe(id) {
   const lim = zoomLimits();
   if (recipe && lim) setEffectiveZoom(recipeZoom(recipe, lim.max)); // start on the lens the recipe uses
 }
+// Where she stands left to right. Diagonal offers "Auto" in the middle: the side follows the way she faces.
+function refreshPos() {
+  const box = $('pos');
+  box.hidden = !recipe;
+  box.querySelector('[data-pos="middle"]').textContent = recipe === 'diagonal' ? 'Auto' : 'Middle';
+  box.querySelectorAll('button').forEach((b) => {
+    const value = b.dataset.pos === 'middle' && recipe === 'diagonal' ? 'auto' : b.dataset.pos;
+    b.setAttribute('aria-pressed', String(value === recipePos));
+  });
+}
+function setPos(p) {
+  recipePos = recipe === 'diagonal' && p === 'middle' ? 'auto' : p;
+  refreshPos();
+  shown.key = null;
+}
+$('pos').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pos]');
+  if (b) setPos(b.dataset.pos);
+});
 $('btn-recipe').addEventListener('click', () => { $('recipes').hidden = false; });
 $('btn-recipes-close').addEventListener('click', () => { $('recipes').hidden = true; });
 $('recipes').addEventListener('click', (e) => {
   const b = e.target.closest('[data-recipe]');
   if (b) setRecipe(b.dataset.recipe);
   if (b || e.target === $('recipes')) $('recipes').hidden = true;
+});
+
+// ---------- AI Coach ----------
+// One camera frame goes to Claude, only when the user taps the AI button. The API key is
+// the user's own and never leaves this phone except in that request.
+const KEY_STORE = 'photocoach.apikey';
+const getKey = () => { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; } };
+function refreshAiUI() {
+  const has = !!getKey();
+  $('ai-key-state').textContent = has ? 'A key is saved on this phone.' : 'No key saved yet.';
+  $('btn-ai-forget').hidden = !has;
+  $('set-ai-key').value = '';
+  $('set-ai-key').placeholder = has ? 'Paste a new key to replace it' : 'Paste your API key';
+}
+$('btn-ai-save').addEventListener('click', () => {
+  const value = $('set-ai-key').value.trim();
+  if (!value) return;
+  try { localStorage.setItem(KEY_STORE, value); } catch { /* private mode */ }
+  refreshAiUI();
+});
+$('btn-ai-forget').addEventListener('click', () => {
+  try { localStorage.removeItem(KEY_STORE); } catch { /* ignore */ }
+  refreshAiUI();
+});
+$('set-ai-model').addEventListener('change', (e) => setSetting('aiModel', e.target.value));
+
+let aiBusy = false, aiAdvice = null;
+function showAiStatus(text) {
+  $('ai-card').hidden = false; $('ai-body').hidden = true; $('btn-ai-use').hidden = true;
+  $('ai-status').hidden = false; $('ai-status').textContent = text;
+}
+function showAiAdvice(advice) {
+  aiAdvice = advice;
+  const r = RECIPES.find((x) => x.id === advice.recipe);
+  const where = advice.position === 'left' ? 'on the left' : advice.position === 'right' ? 'on the right' : 'in the middle';
+  $('ai-status').hidden = true; $('ai-body').hidden = false; $('ai-card').hidden = false;
+  $('ai-scene').textContent = advice.scene || '';
+  $('ai-suggest').textContent = r ? `Try "${r.name}", with her ${where}.` : `Free coaching suits this, with her ${where}.`;
+  $('ai-reason').textContent = advice.reason || '';
+  const list = $('ai-fixes'); list.replaceChildren();
+  for (const f of advice.fixes) { const li = document.createElement('li'); li.textContent = f; list.append(li); }
+  list.hidden = !advice.fixes.length;
+  $('ai-pose').textContent = advice.pose ? `Say to her: ${advice.pose}` : '';
+  $('btn-ai-use').hidden = false;
+  $('btn-ai-use').textContent = r ? 'Use this recipe' : 'Use free coaching';
+}
+async function askAi() {
+  if (aiBusy) return;
+  if (DEMO) { showAiStatus('AI Coach needs the real camera. It is off in practice mode.'); return; }
+  if (!getKey()) {
+    $('sheet').hidden = false;
+    $('ai-section').scrollIntoView({ block: 'start' });
+    return;
+  }
+  if (!running || !video.videoWidth) return;
+  aiBusy = true; $('btn-ai').classList.add('busy');
+  showAiStatus('Looking at the scene…');
+  try {
+    const { askCoach, frameToBase64 } = await import('./ai.js'); // loaded only when first used
+    const m = lastMetrics;
+    const measurements = {
+      person_detected: !!m.person,
+      shot: m.person ? SHOT_NAMES[m.shot] : null,
+      distance_m: m.person && m.distanceM ? Math.round(m.distanceM * 10) / 10 : null,
+      zoom: Math.round(zoomNow * 10) / 10,
+      zoom_buttons: [...$('zooms').querySelectorAll('button')].map((b) => `${b.dataset.zoom}x`),
+      phone_tilt_deg: tilt.available && typeof tilt.pitch === 'number' ? Math.round(tilt.pitch) : null,
+      other_people_detected: crowd > 0.5,
+      current_mode: recipe ? `recipe "${recipe}", her position ${recipePos}` : `free coaching, ${settings.style} look, photo about ${settings.goal}`,
+    };
+    const res = await askCoach({ apiKey: getKey(), model: settings.aiModel, imageBase64: frameToBase64(video), measurements });
+    if (res.ok) showAiAdvice(res.advice); else showAiStatus(res.message);
+  } catch {
+    showAiStatus('The AI Coach could not start. Check your internet and try again.');
+  }
+  aiBusy = false; $('btn-ai').classList.remove('busy');
+}
+$('btn-ai').addEventListener('click', askAi);
+$('btn-ai-close').addEventListener('click', () => { $('ai-card').hidden = true; });
+$('btn-ai-use').addEventListener('click', () => {
+  if (!aiAdvice) return;
+  const known = RECIPES.some((r) => r.id === aiAdvice.recipe);
+  setRecipe(known ? aiAdvice.recipe : null);
+  if (known) setPos(aiAdvice.position);
+  $('ai-card').hidden = true;
 });
 
 // ---------- Zoom, brightness, camera choice ----------
@@ -368,7 +476,9 @@ function present(result, now) {
     coachText.textContent = 'Good. Take the shot.'; coachIcon.innerHTML = cueSvg('ok'); speak('Good. Take the shot.');
     if (settings.vibrate && navigator.vibrate) navigator.vibrate(40);
   } else {
-    coachText.textContent = 'Point the camera at her.'; coachIcon.innerHTML = cueSvg('search');
+    // Far away she can be too small to detect, so the outline is the guide.
+    coachText.textContent = recipe === 'scale' ? 'I cannot see her. If she is far away, line her up with the outline.' : 'Point the camera at her.';
+    coachIcon.innerHTML = cueSvg('search');
   }
 }
 
@@ -440,7 +550,7 @@ function tick() {
 
   let landmarks = null, pitch = null, roll = null, zoom = 1;
   if (DEMO) {
-    const s = demoScene(now, recipe);
+    const s = demoScene(now, recipe, recipePos);
     landmarks = s.landmarks; pitch = s.pitch; roll = s.roll; light = s.light; zoom = effectiveZoom();
   } else {
     if (video.readyState < 2 || !video.videoWidth) return;
@@ -457,7 +567,7 @@ function tick() {
   const lim = zoomLimits();
   const ctx = {
     aspect, zoom, canZoom: $('zooms').childElementCount > 1, zoomMax: lim ? lim.max : zoom, pitch, roll,
-    subjectHeightM: settings.heightCm / 100, light, others: crowd > 0.5 ? 1 : 0,
+    subjectHeightM: settings.heightCm / 100, light, others: crowd > 0.5 ? 1 : 0, pos: recipePos,
   };
   const m = computeMetrics(landmarks, ctx);
   lastMetrics = m;
@@ -476,7 +586,7 @@ function tick() {
   drawOverlay(octx, overlay.width, overlay.height, {
     landmarks, metrics: m, state: app.dataset.state, fixId: top && top.id === shown.key ? top.id : null, roll,
     settings: recipe ? { ...settings, style: 'natural' } : settings,
-    ghost: recipe ? recipeGhost(recipe, m) : null,
+    ghost: recipe ? recipeGhost(recipe, m, recipePos) : null,
   });
 }
 
@@ -612,6 +722,7 @@ $('btn-install-start').addEventListener('click', install);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 refreshSettingsUI();
+refreshAiUI();
 buildRecipes();
 refreshInstall();
 layout();

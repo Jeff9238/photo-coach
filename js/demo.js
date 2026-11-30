@@ -46,12 +46,21 @@ const RECIPE_MATCH = {
   far: { pose: { top: 0.3, bottom: 1.5 }, pitch: 0 },
   clean: { pose: { top: 0.2, bottom: 0.95 }, pitch: -15 },
   diagonal: { pose: { top: 0.3, bottom: 1.9, cx: 0.7, turn: -1 }, pitch: 0 },
+  scale: { pose: { top: 0.62, bottom: 0.86 }, pitch: 0 },
+  portrait: { pose: { top: 0.13, bottom: 4.0 }, pitch: 0 },
 };
+const SIDE_X = { left: 0.33, right: 0.67 };
 
-export function demoScene(timeMs, recipe = null) {
+export function demoScene(timeMs, recipe = null, pos = 'middle') {
   const matched = Math.floor(timeMs / 5000) % 2 === 1;
-  const s = recipe && RECIPE_MATCH[recipe]
-    ? (matched ? RECIPE_MATCH[recipe] : { pose: { top: 0.2, bottom: 0.86 }, pitch: 0 })
+  let match = recipe && RECIPE_MATCH[recipe];
+  if (match && SIDE_X[pos]) {
+    // Follow the chosen side; on the diagonal she looks back toward the open side.
+    const cx = recipe === 'diagonal' ? (pos === 'left' ? 0.3 : 0.7) : SIDE_X[pos];
+    match = { ...match, pose: { ...match.pose, cx, turn: recipe === 'diagonal' ? (pos === 'left' ? 1 : -1) : 0 } };
+  }
+  const s = match
+    ? (matched ? match : { pose: { top: 0.2, bottom: 0.86 }, pitch: 0 })
     : SCENES[Math.floor(timeMs / 4500) % SCENES.length];
   return {
     landmarks: s.pose ? standing(s.pose) : null,

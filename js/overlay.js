@@ -84,7 +84,8 @@ export function drawOverlay(ctx, w, h, { landmarks, metrics, state, fixId, setti
 // Recipe target: a simple head-and-body outline showing where she should be in the frame.
 function drawGhost(ctx, w, h, g, matched, u) {
   const H = (g.bottom - g.top) * h, top = g.top * h, cx = g.x * w;
-  const r = Math.min(0.075 * H, 0.085 * h), bw = g.wide * H, bodyTop = top + 2.4 * r;
+  const r = g.headR ? g.headR * h : Math.min(0.075 * H, 0.085 * h);
+  const bw = g.bodyW ? g.bodyW * h : g.wide * H, bodyTop = top + 2.4 * r;
   ctx.save();
   ctx.setLineDash([7 * u, 6 * u]); ctx.lineWidth = 2.5 * u;
   ctx.strokeStyle = matched ? READY : 'rgba(255,255,255,.85)';

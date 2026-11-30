@@ -364,34 +364,59 @@ export const SHOT_NAMES = { full: 'Full body', threeq: 'Three-quarter', half: 'H
 // example frames, so treat them as starting values.
 // ---------------------------------------------------------------------------------------
 export const RECIPES = [
-  { id: 'feet', name: 'Feet at the bottom', lens: '1x',
+  { id: 'feet', name: 'Feet at the bottom', short: 'Feet low', lens: '1x',
     when: 'Tall scenery above her: trees, mountains, sky.',
     how: 'Step back, use 1x and put her feet on the bottom line.' },
-  { id: 'far', name: 'Step back and zoom', lens: '3x',
+  { id: 'far', name: 'Step back and zoom', short: 'Far + zoom', lens: '3x',
     when: 'Sea, lake or far hills behind her.',
     how: 'Stand further away, zoom to 3x and frame her from the thigh up.' },
-  { id: 'clean', name: 'Hide the crowd', lens: '3x',
+  { id: 'clean', name: 'Hide the crowd', short: 'No crowd', lens: '3x',
     when: 'A busy place with people around.',
     how: 'Zoom to 3x, hold the phone higher and point it down, so only ground or water is behind her.' },
-  { id: 'diagonal', name: 'Diagonal', lens: '3x',
+  { id: 'diagonal', name: 'Diagonal', short: 'Diagonal', lens: '3x',
     when: 'A line in the scene: shore, railing, hills.',
     how: 'Zoom to 3x and put her in a lower corner, looking toward the open side.' },
+  { id: 'scale', name: 'Small her, big view', short: 'Big view', lens: '1x',
+    when: 'A huge view: mountain range, beach, big building.',
+    how: 'Stand far back at 1x. She is small, low in the frame, on a side line.' },
+  { id: 'portrait', name: 'Close-up portrait', short: 'Portrait', lens: '2x',
+    when: 'Her face and expression, soft light.',
+    how: 'Use 2x from about 1.5 m, phone at her eye level, her eyes on the top grid line.' },
 ];
 
 /** Zoom a recipe wants, limited to what this camera can reach. */
-export const recipeZoom = (id, zoomMax) => (id === 'feet' ? 1 : Math.min(3, zoomMax || 3));
+export function recipeZoom(id, zoomMax) {
+  if (id === 'feet' || id === 'scale') return 1;
+  return Math.min(id === 'portrait' ? 2 : 3, zoomMax || 3);
+}
 
-/** Where to draw the target outline: centre x, head top, body bottom, body width (frame fractions). */
-export function recipeGhost(id, m) {
-  if (id === 'feet') return { x: 0.5, top: 0.45, bottom: 0.965, wide: 0.24, line: 0.965 };
-  if (id === 'far') return { x: 0.5, top: 0.3, bottom: 1.35, wide: 0.24 };
-  if (id === 'clean') return { x: 0.5, top: 0.2, bottom: 0.98, wide: 0.42 };
+// Where she stands left to right. 'auto' (diagonal only) follows the way she faces.
+export const POSITIONS = { left: 0.33, middle: 0.5, right: 0.67 };
+const posX = (pos) => POSITIONS[pos] ?? 0.5;
+const posName = (pos) => (pos === 'left' ? 'on the left line' : pos === 'right' ? 'on the right line' : 'in the middle');
+
+/**
+ * Where to draw the target outline (frame fractions): centre x, head top, body bottom,
+ * and either `wide` (body width relative to figure height) or explicit headR / bodyW.
+ * pos: 'left' | 'middle' | 'right' | 'auto'
+ */
+export function recipeGhost(id, m, pos = 'middle') {
+  const x = posX(pos);
+  if (id === 'feet') return { x, top: 0.45, bottom: 0.965, wide: 0.24, line: 0.965 };
+  if (id === 'far') return { x, top: 0.3, bottom: 1.35, wide: 0.24 };
+  if (id === 'clean') return { x, top: 0.2, bottom: 0.98, wide: 0.42 };
+  if (id === 'scale') return { x, top: 0.62, bottom: 0.86, wide: 0.24 };
+  if (id === 'portrait') return { x, top: 0.13, bottom: 1.3, headR: 0.13, bodyW: 0.55 };
   // Diagonal: she goes on the side opposite to where she looks, so the open space is in front of her.
+  if (pos === 'left' || pos === 'right') return { x: pos === 'left' ? 0.3 : 0.7, top: 0.3, bottom: 1.5, wide: 0.24 };
   const left = m && m.person ? (m.facing > 0 || (m.facing === 0 && m.bodyCx < 0.5)) : false;
   return { x: left ? 0.3 : 0.7, top: 0.3, bottom: 1.5, wide: 0.24 };
 }
 
-/** Same result shape as evaluate(), but checks the chosen recipe instead of the general rules. */
+/**
+ * Same result shape as evaluate(), but checks the chosen recipe instead of the general rules.
+ * ctx adds: pos ('left' | 'middle' | 'right' | 'auto'), zoomMax, others.
+ */
 export function evaluateRecipe(m, id, ctx) {
   if (!m.person) return { state: 'search', fixes: [], tips: [] };
   const fixes = [], tips = [];
@@ -399,15 +424,22 @@ export function evaluateRecipe(m, id, ctx) {
   const zoom = ctx.zoom || 1, canZoom = !!ctx.canZoom;
   const pitch = typeof ctx.pitch === 'number' ? ctx.pitch : null;
   const roll = typeof ctx.roll === 'number' ? ctx.roll : null;
+  const pos = ctx.pos || 'middle';
   const want = recipeZoom(id, ctx.zoomMax);
   const full = m.shot === 'full';
   const nearlyFull = full || (m.cut && m.cut.part === 'shin');
   // Turning the phone left slides her to the right in the picture, and the other way round.
-  const centre = (x, limit) => {
-    if (Math.abs(x - 0.5) > limit) F('r-centre', `Turn the phone a little to the ${x < 0.5 ? 'left' : 'right'} to bring her to the middle.`, x < 0.5 ? 'left' : 'right');
+  const place = (x, limit) => {
+    const tx = posX(pos);
+    if (Math.abs(x - tx) > limit) {
+      const turn = x < tx ? 'left' : 'right';
+      F('r-place', `Turn the phone a little to the ${turn} to put her ${posName(pos)}.`, turn);
+    } else if (pos !== 'middle' && ((pos === 'left' && m.facing < 0) || (pos === 'right' && m.facing > 0))) {
+      tips.push(tip('look-open', 'Say: "Turn your face toward the open side."'));
+    }
   };
-  const needTele = () => {
-    if (canZoom && zoom < want - 0.3) F('r-zoom', want >= 2.5 ? 'This recipe needs zoom. Tap 3x.' : 'This recipe needs zoom. Zoom in as far as it goes.', 'zoom');
+  const needZoom = () => {
+    if (canZoom && zoom < want - 0.3) F('r-zoom', want >= 2.5 ? 'This recipe needs zoom. Tap 3x.' : want >= 1.8 ? 'This recipe needs zoom. Tap 2x.' : 'This recipe needs zoom. Zoom in as far as it goes.', 'zoom');
   };
 
   if (id === 'feet') {
@@ -423,11 +455,11 @@ export function evaluateRecipe(m, id, ctx) {
       else if (m.heightFrac < 0.3) F('r-too-small', 'Step closer: she is too small.', 'forward');
       if (m.footroom > 0.07) F('r-feet-line', 'Tilt up slightly until her feet reach the bottom line.', 'up');
       else if (m.footroom < 0.006) F('r-feet-edge', 'Tilt down a touch: keep her whole foot in.', 'down');
-      centre(m.faceCx, 0.14);
+      place(m.faceCx, 0.12);
     }
     if (pitch !== null && pitch < -16) F('r-upright', 'Lower the phone and hold it more upright.', 'lower');
   } else if (id === 'far') {
-    needTele();
+    needZoom();
     if (nearlyFull) F('r-closer', 'Move closer: frame her from the thigh up.', 'forward');
     else if (m.shot === 'close') F('r-further', 'Step back: show her down to the waist.', 'back');
     else if (m.cut && m.cut.part === 'thigh' && m.cut.frac > 0.8) F('cut-knees', 'Frame ends at her knees. Move in a little.', 'forward');
@@ -435,9 +467,9 @@ export function evaluateRecipe(m, id, ctx) {
       if (m.eyeY < 0.24) F('r-more-scene', 'Tilt up slightly: leave more scenery above her head.', 'up');
       else if (m.eyeY > 0.52) F('r-less-scene', 'Tilt down slightly: she is too low in the frame.', 'down');
     }
-    centre(m.bodyCx, 0.27);
+    place(m.bodyCx, 0.14);
   } else if (id === 'clean') {
-    needTele();
+    needZoom();
     if (pitch !== null) {
       if (pitch > -5) F('r-angle', 'Hold the phone higher and point it down a little, so ground or water fills the background.', 'raise');
       else if (pitch < -45) F('r-steep', 'Too steep. Lower the phone a little.', 'lower');
@@ -447,12 +479,13 @@ export function evaluateRecipe(m, id, ctx) {
       if (m.headTopY < 0.05) F('r-head-space', 'Tilt up slightly: leave a little space above her head.', 'up');
       else if (m.headTopY > 0.42) F('r-fill', 'Step closer or zoom in: she should fill most of the frame.', 'forward');
     }
-    centre(m.bodyCx, 0.2);
+    place(m.bodyCx, 0.16);
   } else if (id === 'diagonal') {
-    needTele();
+    needZoom();
     if (nearlyFull) F('r-closer', 'Move closer: frame her from the waist up.', 'forward');
     const side = m.bodyCx < 0.5 ? 'left' : 'right';
-    const wantSide = m.facing < 0 ? 'right' : m.facing > 0 ? 'left' : null;
+    const chosen = pos === 'left' || pos === 'right' ? pos : null;
+    const wantSide = chosen || (m.facing < 0 ? 'right' : m.facing > 0 ? 'left' : null);
     if ((wantSide && side !== wantSide) || Math.abs(m.bodyCx - 0.5) < 0.1) {
       const target = wantSide || side;
       const turn = target === 'right' ? 'left' : 'right';
@@ -464,7 +497,32 @@ export function evaluateRecipe(m, id, ctx) {
       if (m.eyeY < 0.3) F('r-lower', 'Tilt up slightly: her head should sit near the middle, with scenery above.', 'up');
       else if (m.eyeY > 0.62) F('r-higher', 'Tilt down slightly: she is too low.', 'down');
     }
-    if (m.facing === 0) tips.push(tip('look-open', 'Say: "Turn your face toward the open side."'));
+    const facesEdge = (side === 'left' && m.facing < 0) || (side === 'right' && m.facing > 0);
+    if (m.facing === 0 || (chosen && facesEdge)) tips.push(tip('look-open', 'Say: "Turn your face toward the open side."'));
+  } else if (id === 'scale') {
+    if (canZoom && zoom > 1.4) F('r-zoom', 'This recipe uses the wide lens. Tap 1x.', 'zoom');
+    if (!full) {
+      F('r-step-back', 'Step far back: her whole body should be small in the view.', 'back');
+    } else if (m.heightFrac !== null) {
+      if (m.heightFrac > 0.36) F('r-too-big', 'Step further back: she should be small in a big view.', 'back');
+      else if (m.heightFrac < 0.12) F('r-too-small', 'Step closer: she is too small to see.', 'forward');
+      if (m.feetY < 0.6) F('r-low', 'Tilt up slightly: she should stand in the lower part of the frame.', 'up');
+      else if (m.feetY > 0.96) F('r-feet-edge', 'Tilt down slightly: leave some ground below her feet.', 'down');
+      place(m.bodyCx, 0.1);
+    }
+  } else if (id === 'portrait') {
+    needZoom();
+    if (m.shot === 'full' || m.shot === 'threeq') F('r-closer', 'Move closer: frame her head and shoulders.', 'forward');
+    else if (zoom < 1.5 && m.distanceM !== null && m.distanceM < 0.8) F('too-close', 'Too close: her face will look stretched. Step back and zoom in.', 'back');
+    if (pitch !== null) {
+      if (pitch > 10) F('low-angle', 'Raise the phone to her eye level.', 'raise');
+      else if (pitch < -15) F('high-angle', 'Lower the phone to her eye level.', 'lower');
+    }
+    if (m.eyeY !== null) {
+      if (m.eyeY < 0.24) F('r-eyes-high', 'Tilt up slightly: put her eyes on the top grid line.', 'up');
+      else if (m.eyeY > 0.46) F('r-eyes-low', 'Tilt down slightly: put her eyes on the top grid line.', 'down');
+    }
+    place(m.faceCx, 0.12);
   }
 
   if (roll !== null && Math.abs(roll) > T.rollMax) F('level', 'Straighten the phone: match the level line.', 'level', 'Straighten the phone.');
