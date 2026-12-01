@@ -108,27 +108,59 @@ export class Camera {
    * The still-capture path is tried first; if it fails or stalls we save the preview frame.
    */
   async capture(megapixels) {
+    const v = this.video;
+    const previewPixels = v.videoWidth * v.videoHeight;
     if (megapixels !== 'preview' && this.hasStillCapture && this.track) {
-      const attempts = [{}];
+      // Always ask for a size by name. Left to itself, takePhoto() on some phones returns
+      // a photo no bigger than the live view.
+      const attempts = [];
       const max = await this.photoMax();
-      if (max && typeof megapixels === 'number' && megapixels * 1e6 < max.w * max.h) {
-        const k = Math.sqrt((megapixels * 1e6) / (max.w * max.h));
-        attempts.unshift({ imageWidth: Math.round(max.w * k), imageHeight: Math.round(max.h * k) });
+      if (max) {
+        const k = typeof megapixels === 'number' && megapixels * 1e6 < max.w * max.h ? Math.sqrt((megapixels * 1e6) / (max.w * max.h)) : 1;
+        attempts.push({ imageWidth: Math.round(max.w * k), imageHeight: Math.round(max.h * k) });
       }
+      attempts.push({});
+      let best = null;
       for (const settings of attempts) {
         try {
-          const blob = await withTimeout(new ImageCapture(this.track).takePhoto(settings), 6000);
-          if (blob && blob.size > 20000) return { blob, source: 'still' };
+          const blob = await withTimeout(new ImageCapture(this.track).takePhoto(settings), 8000);
+          if (!blob || blob.size < 20000) continue;
+          const size = await jpegSize(blob);
+          const shot = { blob, source: 'still', size };
+          if (!best || (size && best.size && size.w * size.h > best.size.w * best.size.h)) best = shot;
+          // Good enough when it is clearly larger than the live view; otherwise try the next way.
+          if (!size || size.w * size.h > previewPixels * 1.2 || megapixels !== null) break;
         } catch { /* try the next option, then the preview frame */ }
       }
+      if (best) return best;
     }
-    const v = this.video;
     const canvas = document.createElement('canvas');
     canvas.width = v.videoWidth; canvas.height = v.videoHeight;
     canvas.getContext('2d').drawImage(v, 0, 0);
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.95));
-    return { blob, source: 'preview' };
+    return { blob, source: 'preview', size: { w: v.videoWidth, h: v.videoHeight } };
   }
+}
+
+/** Width and height of a JPEG, read from its header (no need to decode a 12 MP picture). */
+export async function jpegSize(blob) {
+  try {
+    const d = new DataView(await blob.slice(0, 1024 * 1024).arrayBuffer());
+    if (d.byteLength < 4 || d.getUint16(0) !== 0xffd8) return null;
+    let i = 2;
+    while (i + 9 < d.byteLength) {
+      if (d.getUint8(i) !== 0xff) { i++; continue; }
+      const marker = d.getUint8(i + 1);
+      if (marker === 0xff) { i++; continue; }
+      // Start-of-frame markers carry the picture size.
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { h: d.getUint16(i + 5), w: d.getUint16(i + 7) };
+      }
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+      i += 2 + d.getUint16(i + 2); // skip this segment (EXIF and its small thumbnail live in one)
+    }
+  } catch { /* fall through */ }
+  return null;
 }
 
 /** Average brightness (0..255) of the frame, the face area and the top third. */

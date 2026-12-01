@@ -99,7 +99,7 @@ function applyLanguage() {
   renderRecipes();
   refreshInstall();
   tipEl.dataset.label = t('tip');
-  if (running) buildPhotoSizes();
+  if (running) { buildPhotoSizes(); refreshCamInfo(); }
   if (aiAdvice && !$('ai-card').hidden && !$('ai-body').hidden) showAiAdvice(aiAdvice, aiApplied);
   shown.key = null; tipState.id = null; // show the current instruction again, in the new language
 }
@@ -408,12 +408,13 @@ function markZoom() {
   }
 }
 let readoutTimer = 0;
-function showZoomReadout() {
+function showReadout(text, ms = 900) {
   const el = $('zoom-readout');
-  el.textContent = fmtZoom(zoomNow); el.classList.add('on');
+  el.textContent = text; el.classList.add('on');
   clearTimeout(readoutTimer);
-  readoutTimer = setTimeout(() => el.classList.remove('on'), 900);
+  readoutTimer = setTimeout(() => el.classList.remove('on'), ms);
 }
+const showZoomReadout = () => showReadout(fmtZoom(zoomNow));
 
 // Drag along the zoom buttons for in-between values such as 1.3x or 1.7x.
 let zoomDrag = null, dragEndedAt = 0;
@@ -523,8 +524,24 @@ async function switchCamera(id) {
   }
   afterCameraStart();
 }
+// What this camera gives the browser, shown in Settings so a low-resolution photo can be explained.
+let lastShot = null;
+const megapixels = (size) => fmtMP((size.w * size.h) / 1e6);
+async function refreshCamInfo() {
+  const el = $('cam-info');
+  if (DEMO || !camera.active) { el.textContent = ''; return; }
+  const lines = [t('camPreview', { w: video.videoWidth, h: video.videoHeight })];
+  const max = camera.hasStillCapture ? await camera.photoMax() : null;
+  lines.push(max ? t('camMax', { mp: megapixels(max), w: max.w, h: max.h }) : t('camMaxUnknown'));
+  const lim = zoomLimits();
+  if (lim) lines.push(t('camZoom', { a: Math.round(lim.min * 10) / 10, b: Math.round(lim.max * 10) / 10 }));
+  if (lastShot && lastShot.size) {
+    lines.push(t('camLast', { mp: megapixels(lastShot.size), w: lastShot.size.w, h: lastShot.size.h, src: t(lastShot.source === 'still' ? 'srcStill' : 'srcPreview') }));
+  }
+  el.textContent = lines.join('\n');
+}
 function afterCameraStart() {
-  layout(); buildZoomChips(); buildBrightness(); buildPhotoSizes();
+  layout(); buildZoomChips(); buildBrightness(); buildPhotoSizes(); refreshCamInfo();
   $('set-camera').value = camera.deviceId || '';
   $('set-lens').value = String(lensBase());
 }
@@ -705,7 +722,7 @@ async function demoPhoto() {
   const c = document.createElement('canvas'); c.width = 600; c.height = 800;
   const g = c.getContext('2d'); g.fillStyle = '#1b222b'; g.fillRect(0, 0, 600, 800);
   g.fillStyle = '#fff'; g.font = '28px system-ui'; g.textAlign = 'center'; g.fillText(t('practicePhoto'), 300, 400);
-  return { blob: await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)), source: 'preview' };
+  return { blob: await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9)), source: 'preview', size: { w: 600, h: 800 } };
 }
 async function shoot() {
   if (busy || !running) return;
@@ -713,8 +730,11 @@ async function shoot() {
   const flash = $('flash'); flash.classList.remove('on'); void flash.offsetWidth; flash.classList.add('on');
   const m = lastMetrics;
   try {
-    const { blob } = DEMO ? await demoPhoto() : await camera.capture(captureSize());
+    const shot = DEMO ? await demoPhoto() : await camera.capture(captureSize());
+    const { blob } = shot;
     if (!blob) throw new Error('no photo');
+    lastShot = shot; refreshCamInfo();
+    if (shot.size) showReadout(t('savedSize', { mp: megapixels(shot.size) }), 1400); // so the real size is seen on every shot
     if (last) URL.revokeObjectURL(last.url);
     last = { blob, name: `PhotoCoach_${stamp()}.jpg`, url: URL.createObjectURL(blob) };
     $('btn-thumb').style.backgroundImage = `url(${last.url})`; $('btn-thumb').disabled = false;
